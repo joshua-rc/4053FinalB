@@ -290,7 +290,7 @@ $('snap').addEventListener('input', e => { snap = +e.target.value; $('snapv').te
 
 /* the song barely moves what it has built: sticks just tremble with loudness */
 function settleNest() {
-  const ag = .01 + level * .25;
+  const ag = level * .25;                           // silence = still
   for (const s of sticks) {
     s.vx = s.vx * .85 + (s.hx - s.x) * .02 + (Math.random() - .5) * ag;
     s.vy = s.vy * .85 + (s.hy - s.y) * .02 + (Math.random() - .5) * ag;

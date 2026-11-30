@@ -284,7 +284,7 @@ $('count').addEventListener('input', e => {
 
 /* bird → nest */
 function moveNest() {
-  const ag = .02 + F.level * .9;                    // loudness: agitation
+  const ag = F.level * .9;                          // loudness: agitation (silence = still)
   const swirl = (F.chirp - .5) * .02;               // rising/falling pitch: the nest twists
   if (onsetFired) {                                  // each chirp: a few sticks get re-woven somewhere new
     const n = Math.round(stickCount * (.04 + .06 * F.level));
