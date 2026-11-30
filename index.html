@@ -12,7 +12,7 @@
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: 'Inter', Arial, sans-serif; overflow: hidden; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--paper2); }
   /* joined pill groups */
-  .seg { display: inline-flex; border: 1px solid var(--ink); border-radius: 999px; overflow: hidden; }
+  .seg { display: inline-flex; border: 1px solid var(--ink); border-radius: 8px; overflow: hidden; }
   .seg > button, .seg > label { font: 600 12px 'Inter', Arial, sans-serif; height: 32px; padding: 0 15px; display: inline-flex; align-items: center; gap: 8px;
     background: transparent; color: var(--ink); border: none; border-left: 1px solid var(--ink); cursor: pointer; white-space: nowrap; }
   .seg > :first-child { border-left: none; }
@@ -21,7 +21,7 @@
   .seg > .primary:hover { background: var(--accent); color: var(--paper); }
   .seg > .on, .seg > .on:hover { background: var(--accent); color: var(--paper); }
   .seg input[type=file] { display: none; }
-  .ghost { font: 600 12px 'Inter', Arial, sans-serif; height: 34px; padding: 0 15px; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+  .ghost { font: 600 12px 'Inter', Arial, sans-serif; height: 34px; padding: 0 15px; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
   .ghost:hover { color: var(--accent); border-color: var(--accent); }
   /* sliders */
   .sliders { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; }
