@@ -3,7 +3,7 @@
 A nest of sticks that moves with birdsong. Type a letter: the nest freezes, the letter is found among the sticks, and those sticks are pulled out and filed on the specimen plate with the moment in the recording they came from.
 
 ## Use it
-- **Sound:** *Demo birds* (synthesized birdsong), *Load audio* (or drag an mp3/wav onto the page), or *Live mic* for real birds.
+- **Sound:** *Play* (built-in birdsong until you load a recording), *Load audio* (or drag an mp3/wav onto the page), or *Live mic* for real birds.
 - **Type A–Z** after clicking the page once. Backspace undoes; Space separates words.
 - **Snap:** how far the found sticks are straightened toward the letter (100% = clean letter, low = raw nest).
 - **Sticks:** how dense the nest is.
@@ -12,7 +12,7 @@ A nest of sticks that moves with birdsong. Type a letter: the nest freezes, the 
 What the sound does: loudness → the sticks jitter; each chirp → a few sticks get re-woven somewhere new; rising or falling pitch → the nest twists.
 
 ## Run it on your computer
-Double-click `index.html`. Demo birds, audio files and export all work.
+Double-click `index.html`. Play, audio files and export all work.
 The live mic may be blocked on a double-clicked file. If so, run a tiny local server in this folder:
 
     python3 -m http.server 8000
