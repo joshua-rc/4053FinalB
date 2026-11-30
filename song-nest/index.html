@@ -386,7 +386,7 @@ function press(ch) {
 }
 function commit() {
   const E = extracting; if (!E) return;
-  specimens.push({ ch: E.ch, segs: E.segs, missing: E.missing, ts: E.ts, found: E.place.found, of: E.place.of });
+  specimens.push({ ch: E.ch, segs: E.segs, missing: E.missing, ts: E.ts, snap: E.k, found: E.place.found, of: E.place.of });
   if (specimens.length > 400) specimens.shift();
   const gone = new Set(E.place.pairs.map(p => p.stick).filter(Boolean));
   sticks = sticks.filter(s => !gone.has(s)); usedCount += gone.size;          // the letter uses these sticks up
@@ -498,7 +498,7 @@ function drawPlate(P, flying) {
     drawLetter(ctx, sp, slot.cx, slot.cy, slot.S, 0, {});
     ctx.textAlign = 'center'; ctx.fillStyle = '#777777'; ctx.font = "400 9px 'Inter', Arial, sans-serif";
     ctx.fillText('No.' + String(num).padStart(2, '0') + '  ' + sp.found + '/' + sp.of, slot.cx, slot.y0 + P.cell * 1.34);
-    ctx.fillText(sp.ts, slot.cx, slot.y0 + P.cell * 1.34 + 11);
+    ctx.fillText('snap ' + Math.round(sp.snap * 100) + '%', slot.cx, slot.y0 + P.cell * 1.34 + 11);
   });
 }
 function drawHud() {
