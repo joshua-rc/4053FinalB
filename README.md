@@ -1,0 +1,37 @@
+# Nest Alphabet
+
+A nest of sticks that moves with birdsong. Type a letter: the nest freezes, the letter is found among the sticks, and those sticks are pulled out and filed on the specimen plate with the moment in the recording they came from.
+
+## Use it
+- **Sound:** *Demo birds* (synthesized birdsong), *Load audio* (or drag an mp3/wav onto the page), or *Live mic* for real birds.
+- **Type A–Z** after clicking the page once. Backspace undoes; Space separates words.
+- **Snap:** how far the found sticks are straightened toward the letter (100% = clean letter, low = raw nest).
+- **Sticks:** how dense the nest is.
+- **Save SVG / Save PNG:** exports the extracted letters (vector, or a transparent 3× PNG) for slides and print.
+
+What the sound does: loudness → the sticks jitter; each chirp → a few sticks get re-woven somewhere new; rising or falling pitch → the nest twists.
+
+## Run it on your computer
+Double-click `index.html`. Demo birds, audio files and export all work.
+The live mic may be blocked on a double-clicked file. If so, run a tiny local server in this folder:
+
+    python3 -m http.server 8000
+
+then open http://localhost:8000
+
+## Put it on GitHub Pages (no command line needed)
+1. Go to https://github.com/new, name the repo (this one is `4053FinalB`), make it Public, and create it.
+2. On the empty repo page, click **uploading an existing file**, drag in `index.html`, `README.md` and `.nojekyll`, and commit.
+   (`.nojekyll` is hidden on some systems. It's optional; skip it if you can't see it.)
+3. Go to **Settings → Pages**. Under *Build and deployment*, choose **Deploy from a branch**, branch **main**, folder **/ (root)**, and save.
+4. After a minute or two the site is live at `https://joshua-rc.github.io/4053FinalB/`.
+   The live mic works there because Pages uses https.
+
+To update it later, upload the new `index.html` to the repo again (it replaces the old one).
+
+## Where to edit (all in index.html)
+- `ALPHA`: the stick alphabet. Each letter is a list of `[x1, y1, x2, y2]` sticks in a box 1 wide by 1.4 tall (y points down).
+- `moveNest`: how the birdsong moves the nest.
+- `findLetter`: the search that finds a letter in the nest.
+- `BARK`: the stick colors. `twigPoly` / `drawTwig`: how a twig is drawn.
+- `T_FADE`, `T_MOVE`, `T_HOLD`, `T_FLY`: the extraction animation timing (milliseconds).
