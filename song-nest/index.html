@@ -320,7 +320,6 @@ function shootLine(cx, cy, a, len, st) {
 function drawTwig(g, cx, cy, a, len, st, o = {}) {
   const wk = o.wk || 1, alpha = o.alpha == null ? 1 : o.alpha, dark = o.dark || 1, lift = o.lift || 0;
   const poly = twigPoly(cx, cy, a, len, st, wk);
-  if (!o.noShadow) { const off = 1.4 + lift * 6; g.fillStyle = `rgba(60,38,18,${(.16 + lift * .1) * alpha})`; fillPoly(g, poly.map(([x, y]) => [x + off * .7, y + off])); }
   g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, poly);
   if (!o.noHighlight && st.w * wk > 2) {
     g.strokeStyle = rgb(st.c, 1.35 * dark, .45 * alpha); g.lineWidth = Math.max(.6, st.w * wk * .22); g.lineCap = 'round';
@@ -442,8 +441,6 @@ function draw(now) {
   if (!sticks.length && !extracting) {
     ctx.setLineDash([4, 7]); ctx.strokeStyle = 'rgba(125,114,102,.45)'; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.ellipse(nest.cx, nest.cy, nest.rx, nest.ry, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#7d7266'; ctx.font = "500 14px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center';
-    ctx.fillText('The nest is empty. Press Play: every syllable the bird sings adds one stick.', nest.cx, nest.cy);
   }
   const E = extracting, et = E ? now - E.t0 : 0;
   const dim = E ? 1 - .82 * ease(clamp(et / T_FADE)) : lerp(.18, 1, ease(clamp((now - fadeBackT0) / 320)));
@@ -452,10 +449,6 @@ function draw(now) {
     if (chosen.has(s)) continue;
     const g = easeOut(clamp((now - s.born) / 450));
     drawTwig(ctx, s.x, s.y + (1 - g) * -18, s.a, s.len * g, s, { alpha: dim * g, lift: (1 - g) * .8 });
-  }
-  if (lastLabel && !E) {
-    const a = 1 - clamp((now - lastLabel.t0 - 900) / 500);
-    if (a > 0) { ctx.globalAlpha = a; ctx.fillStyle = '#C2541F'; ctx.font = "500 11px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center'; ctx.fillText(lastLabel.text, lastLabel.x, lastLabel.y); ctx.globalAlpha = 1; }
   }
   const P = plate();
   if (E) {
@@ -486,7 +479,6 @@ function draw(now) {
     }
   }
   drawPlate(P, !!(E && et >= T_HOLD));
-  drawHud();
 }
 function drawPlate(P, flying) {
   const top = P.top;
@@ -509,11 +501,6 @@ function drawPlate(P, flying) {
     ctx.fillText('No.' + String(num).padStart(2, '0') + '  ' + sp.found + '/' + sp.of, slot.cx, slot.y0 + P.cell * 1.34);
     ctx.fillText(sp.ts, slot.cx, slot.y0 + P.cell * 1.34 + 11);
   });
-  if (!specimens.length && !flying) {
-    ctx.textAlign = 'left'; ctx.fillStyle = '#7d7266'; ctx.font = "400 13px 'Inter', Arial, sans-serif";
-    ctx.fillText('Let the bird build the nest, then type. Each letter uses up the sticks it’s made from,', 24, top + 66);
-    ctx.fillText('so how much you can write depends on how much the bird sang.', 24, top + 86);
-  }
 }
 function drawHud() {
   const x = 22, y = 16;

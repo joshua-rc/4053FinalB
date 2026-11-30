@@ -323,12 +323,6 @@ function shootLine(cx, cy, a, len, st) {
 function drawTwig(g, cx, cy, a, len, st, o = {}) {
   const wk = o.wk || 1, alpha = o.alpha == null ? 1 : o.alpha, dark = o.dark || 1, lift = o.lift || 0;
   const poly = twigPoly(cx, cy, a, len, st, wk);
-  // shadow
-  if (!o.noShadow) {
-    const off = 1.4 + lift * 6;
-    g.fillStyle = `rgba(60,38,18,${(.16 + lift * .1) * alpha})`;
-    fillPoly(g, poly.map(([x, y]) => [x + off * .7, y + off]));
-  }
   g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, poly);
   // highlight along one edge
   if (!o.noHighlight && st.w * wk > 2) {
@@ -481,7 +475,6 @@ function draw(now) {
     }
   }
   drawPlate(P, !!(E && et >= T_HOLD));
-  drawHud();
 }
 function drawPlate(P, flying) {
   const top = P.top;
@@ -506,11 +499,6 @@ function drawPlate(P, flying) {
     ctx.fillText('No.' + String(num).padStart(2, '0') + '  ' + sp.score + '%', slot.cx, slot.y0 + P.cell * 1.34);
     ctx.fillText(sp.ts, slot.cx, slot.y0 + P.cell * 1.34 + 11);
   });
-  if (!specimens.length && !flying) {
-    ctx.textAlign = 'left'; ctx.fillStyle = '#7d7266'; ctx.font = "400 13px 'Inter', Arial, sans-serif";
-    ctx.fillText('Press Play (demo birdsong), load a recording or turn on the mic. Then type a letter.', 24, top + 66);
-    ctx.fillText('The nest freezes and the letter is pulled out of it.', 24, top + 86);
-  }
 }
 function drawHud() {
   const x = 22, y = 16, w = 130;
