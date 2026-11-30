@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song Nest</title>
+<meta name="description" content="Birdsong builds a nest, one stick per syllable. Writing a letter uses up the sticks it is made from.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  :root { --ink:#1c1712; --paper:#F3EEE4; --paper2:#E8E0D1; --line:#d3c8b6; --mute:#7d7266; --accent:#C2541F; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: 'Inter', Arial, sans-serif; overflow: hidden; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--paper2); }
+  .seg { display: inline-flex; border: 1px solid var(--ink); border-radius: 8px; overflow: hidden; }
+  .seg > button, .seg > label { font: 600 12px 'Inter', Arial, sans-serif; height: 32px; padding: 0 15px; display: inline-flex; align-items: center; gap: 8px;
+    background: transparent; color: var(--ink); border: none; border-left: 1px solid var(--ink); cursor: pointer; white-space: nowrap; }
+  .seg > :first-child { border-left: none; }
+  .seg > button:hover, .seg > label:hover { background: rgba(194,84,31,.1); color: var(--accent); }
+  .seg > .primary { background: var(--ink); color: var(--paper); min-width: 92px; justify-content: center; }
+  .seg > .primary:hover { background: var(--accent); color: var(--paper); }
+  .seg > .on, .seg > .on:hover { background: var(--accent); color: var(--paper); }
+  .seg input[type=file] { display: none; }
+  .ghost { font: 600 12px 'Inter', Arial, sans-serif; height: 34px; padding: 0 15px; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .ghost:hover { color: var(--accent); border-color: var(--accent); }
+  .ctl { display: flex; align-items: center; gap: 10px; height: 34px; }
+  .ctl span { min-width: 40px; font: 400 10px 'Inter', Arial, sans-serif; letter-spacing: 1.5px; text-transform: uppercase; color: var(--mute); }
+  .ctl input { accent-color: var(--accent); width: 120px; margin: 0; }
+  .ctl b { font: 600 12px 'Inter', Arial, sans-serif; color: var(--ink); width: 34px; text-align: right; }
+  .end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+  @media (max-width: 760px) { .end { margin-left: 0; } .ctl input { width: 96px; } }
+  #stage { position: absolute; left: 0; right: 0; bottom: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .toast { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: var(--ink); color: var(--paper); font: 600 12px 'Inter', Arial, sans-serif; padding: 9px 14px; border-radius: 8px; display: none; max-width: calc(100% - 32px); text-align: center; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <div class="seg">
+    <button id="play" class="primary" title="Plays demo birdsong until you load a recording"></button>
+    <label title="Load an audio file (or drop one on the page)">Load audio<input type="file" id="file" accept="audio/*,video/*"></label>
+    <button id="mic" title="Listen to real birds through your microphone">Live mic</button>
+  </div>
+  <label class="ctl"><span>Snap</span><input type="range" id="snap" min="0" max="1" step="0.01" value="0.55"><b id="snapv">55%</b></label>
+  <div class="end">
+    <div class="seg">
+      <button id="svg" title="Save the extracted letters as a vector file">Save SVG</button>
+      <button id="png" title="Save the extracted letters as a transparent PNG">Save PNG</button>
+    </div>
+    <button id="clear" class="ghost" title="Remove the extracted letters (their sticks don’t come back)">Clear letters</button>
+    <button id="empty" class="ghost" title="Throw the nest away and start from silence">Empty nest</button>
+  </div>
+</div>
+<div id="stage"><canvas id="cv"></canvas><div class="toast" id="toast"></div></div>
+
+<script>
+const TAU = Math.PI * 2;
+const $ = id => document.getElementById(id);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const median = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+let toastT = null;
+function toast(msg, ms = 3200) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', ms); }
+
+/* ============ THE STICK ALPHABET ============ */
+const HEX_O = [[.25,0,.75,0],[.75,0,1,.7],[1,.7,.75,1.4],[.75,1.4,.25,1.4],[.25,1.4,0,.7],[0,.7,.25,0]];
+const ALPHA = {
+  A: [[0,1.4,.5,0],[.5,0,1,1.4],[.22,.85,.78,.85]],
+  B: [[0,0,0,1.4],[0,0,.8,.35],[.8,.35,0,.7],[0,.7,.9,1.05],[.9,1.05,0,1.4]],
+  C: [[1,.1,.25,0],[.25,0,0,.7],[0,.7,.25,1.4],[.25,1.4,1,1.3]],
+  D: [[0,0,0,1.4],[0,0,1,.45],[1,.45,1,.95],[1,.95,0,1.4]],
+  E: [[0,0,0,1.4],[0,0,.9,0],[0,.7,.7,.7],[0,1.4,.9,1.4]],
+  F: [[0,0,0,1.4],[0,0,.9,0],[0,.7,.7,.7]],
+  G: [[1,.1,.25,0],[.25,0,0,.7],[0,.7,.25,1.4],[.25,1.4,1,1.3],[1,1.3,1,.8],[1,.8,.55,.8]],
+  H: [[0,0,0,1.4],[1,0,1,1.4],[0,.7,1,.7]],
+  I: [[.5,0,.5,1.4],[.2,0,.8,0],[.2,1.4,.8,1.4]],
+  J: [[.3,0,1,0],[.8,0,.8,1.1],[.8,1.1,.45,1.4],[.45,1.4,0,1.15]],
+  K: [[0,0,0,1.4],[1,0,0,.8],[.35,.55,1,1.4]],
+  L: [[0,0,0,1.4],[0,1.4,.9,1.4]],
+  M: [[0,1.4,.05,0],[.05,0,.5,.8],[.5,.8,.95,0],[.95,0,1,1.4]],
+  N: [[0,1.4,0,0],[0,0,1,1.4],[1,1.4,1,0]],
+  O: HEX_O,
+  P: [[0,0,0,1.4],[0,0,.95,.3],[.95,.3,0,.75]],
+  Q: HEX_O.concat([[.6,1.0,1.05,1.5]]),
+  R: [[0,0,0,1.4],[0,0,.95,.3],[.95,.3,0,.75],[.35,.65,1,1.4]],
+  S: [[1,.1,.25,0],[.25,0,0,.45],[0,.45,1,.95],[1,.95,.75,1.4],[.75,1.4,0,1.3]],
+  T: [[0,0,1,0],[.5,0,.5,1.4]],
+  U: [[0,0,.15,1.4],[.15,1.4,.85,1.4],[.85,1.4,1,0]],
+  V: [[0,0,.5,1.4],[.5,1.4,1,0]],
+  W: [[0,0,.25,1.4],[.25,1.4,.5,.5],[.5,.5,.75,1.4],[.75,1.4,1,0]],
+  X: [[0,0,1,1.4],[1,0,0,1.4]],
+  Y: [[0,0,.5,.7],[1,0,.5,.7],[.5,.7,.5,1.4]],
+  Z: [[0,0,1,0],[1,0,0,1.4],[0,1.4,1,1.4]],
+};
+const STROKES = {};
+for (const k in ALPHA) STROKES[k] = ALPHA[k].map(([x1, y1, x2, y2]) => {
+  const mx = (x1 + x2) / 2 - .5, my = (y1 + y2) / 2 - .7, dx = x2 - x1, dy = y2 - y1;
+  return { mx, my, ang: ((Math.atan2(dy, dx) % Math.PI) + Math.PI) % Math.PI, len: Math.hypot(dx, dy) };
+});
+
+/* ============ AUDIO ============ */
+let actx = null, analyser = null, mix = null, audioEl = null, demoBus = null, noiseBuf = null;
+let micStream = null, micSrc = null, micClock0 = 0;
+let fdb, td;
+let mode = 'none', playing = false, trackName = '';
+let level = 0, peakLevel = .02;
+
+function ensureAudio() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = actx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = .15;
+  const silent = actx.createGain(); silent.gain.value = 0; analyser.connect(silent).connect(actx.destination);
+  mix = actx.createGain(); mix.connect(actx.destination); mix.connect(analyser);
+  fdb = new Float32Array(analyser.frequencyBinCount); td = new Float32Array(analyser.fftSize);
+  audioEl = new Audio(); audioEl.loop = false;
+  audioEl.addEventListener('ended', () => { playing = false; ui(); toast('Recording finished. Load another, or press Play to hear it again.'); });
+  actx.createMediaElementSource(audioEl).connect(mix);
+  demoBus = actx.createGain(); demoBus.gain.value = .9; demoBus.connect(mix);
+  noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+
+/* --- syllable detection: each continuous sound between silences becomes one stick --- */
+let syl = null, quietFrames = 0, syllableCount = 0;
+function listen() {
+  if (!actx || !playing) { level *= .9; if (syl) endSyllable(); return; }
+  analyser.getFloatFrequencyData(fdb); analyser.getFloatTimeDomainData(td);
+  let rms = 0; for (let i = 0; i < td.length; i++) rms += td[i] * td[i]; rms = Math.sqrt(rms / td.length);
+  peakLevel = Math.max(peakLevel * .999, rms, mode === 'mic' ? .004 : .01);
+  const lvl = clamp(rms / peakLevel);
+  level += (lvl - level) * .4;
+  // strongest frequency between 700 Hz and 10 kHz
+  const binHz = actx.sampleRate / analyser.fftSize, b0 = Math.round(700 / binHz), b1 = Math.round(10000 / binHz);
+  let pk = b0, pv = -1e9;
+  for (let i = b0; i <= b1; i++) if (fdb[i] > pv) { pv = fdb[i]; pk = i; }
+  const a = fdb[pk - 1], b = fdb[pk], c = fdb[pk + 1], den = a - 2 * b + c;
+  const hz = (pk + (den ? clamp(.5 * (a - c) / den, -1, 1) : 0)) * binHz;
+  const t = nowTime();
+  if (!syl) {
+    if (lvl > .24) { syl = { t0: t, frames: [] }; quietFrames = 0; }
+  }
+  if (syl) {
+    if (lvl > .12) { syl.frames.push({ t, hz, lvl }); quietFrames = 0; }
+    else if (++quietFrames >= 3) endSyllable();
+    if (syl && t - syl.t0 > .9) endSyllable();                // split very long notes
+  }
+}
+function endSyllable() {
+  const s = syl; syl = null; if (!s || s.frames.length < 2) return;
+  const fr = s.frames, dur = fr[fr.length - 1].t - fr[0].t + 1 / 60;
+  if (dur < .025) return;
+  const n = Math.min(3, Math.ceil(fr.length / 3));
+  const p0 = median(fr.slice(0, n).map(f => f.hz)), p1 = median(fr.slice(-n).map(f => f.hz));
+  const slope = Math.log2(p1 / p0) / dur;                     // octaves per second
+  const pitch = clamp(Math.log(median(fr.map(f => f.hz)) / 700) / Math.log(10000 / 700));
+  const loud = Math.max(...fr.map(f => f.lvl));
+  // trill / warble: how widely the pitch wanders inside the syllable, beyond its overall slide
+  const oct = fr.map(f => Math.log2(f.hz));
+  const resid = oct.map((o, i) => o - (Math.log2(p0) + (Math.log2(p1) - Math.log2(p0)) * i / Math.max(1, oct.length - 1)));
+  const spread = Math.sqrt(resid.reduce((t, r) => t + r * r, 0) / resid.length);
+  const trill = clamp((spread - .04) / .14);
+  syllableCount++;
+  addStick({ dur, slope, pitch, loud, trill });
+}
+
+/* --- demo birdsong --- */
+let demoTimer = null, nextEvt = 0, amb = null, demoClock0 = 0, demoElapsed = 0;
+function env(g, t, peak, dur) { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .012); g.gain.setValueAtTime(peak, t + Math.max(.013, dur - .03)); g.gain.exponentialRampToValueAtTime(.0001, t + dur); }
+function tone(t, f0, f1, dur, peak = .14) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); env(g, t, peak, dur); o.connect(g).connect(demoBus); o.start(t); o.stop(t + dur + .02); }
+function phrase(t, bird) {
+  const R = Math.random, base = bird ? 2300 : 4300, r = R();
+  if (r < .35) { let tt = t; const n = 2 + Math.floor(R() * 3); for (let i = 0; i < n; i++) { const f0 = base * (.8 + R() * .6), d = .12 + R() * .3, kind = R(); tone(tt, f0, kind < .35 ? f0 : f0 * (kind < .7 ? 1.7 : .55), d); tt += d + .09; } return tt - t; }
+  if (r < .55) { const d = .5 + R() * .4, o = actx.createOscillator(), l = actx.createOscillator(), lg = actx.createGain(), g = actx.createGain(); o.frequency.value = base * 1.1; l.frequency.value = 18 + R() * 12; lg.gain.value = base * .16; l.connect(lg).connect(o.frequency); env(g, t, .11, d); o.connect(g).connect(demoBus); o.start(t); l.start(t); o.stop(t + d + .02); l.stop(t + d + .02); return d; }
+  if (r < .8) { const n = 3 + Math.floor(R() * 5); for (let i = 0; i < n; i++) tone(t + i * .11, base * 1.9, base * 1.25, .045, .12); return n * .11; }
+  const o = actx.createOscillator(), g = actx.createGain(), d = .45; o.frequency.setValueAtTime(base, t); for (let k = 1; k <= 4; k++) o.frequency.linearRampToValueAtTime(base * (.7 + R() * .8), t + d * k / 4); env(g, t, .12, d); o.connect(g).connect(demoBus); o.start(t); o.stop(t + d + .02); return d;
+}
+function demoTick() { while (nextEvt < actx.currentTime + .2) nextEvt += phrase(nextEvt, Math.random() < .6 ? 0 : 1) + .3 + Math.random() * 1.1; }
+function startDemo() {
+  ensureAudio(); actx.resume(); stopOthers('demo');
+  if (mode !== 'demo') demoElapsed = 0;
+  mode = 'demo'; trackName = 'Demo birds (synthesised)';
+  if (!demoTimer) {
+    nextEvt = actx.currentTime + .1; demoClock0 = actx.currentTime - demoElapsed; demoTimer = setInterval(demoTick, 50);
+    const s = actx.createBufferSource(), lp = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf; s.loop = true; lp.type = 'lowpass'; lp.frequency.value = 900; g.gain.value = .02; s.connect(lp).connect(g).connect(demoBus); s.start(); amb = s;
+  }
+  playing = true; ui();
+}
+function stopDemo() { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; demoElapsed = actx.currentTime - demoClock0; } if (amb) { try { amb.stop(); } catch (e) {} amb = null; } }
+function stopMic() { if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } if (micSrc) { micSrc.disconnect(); micSrc = null; } }
+function stopOthers(keep) { if (keep !== 'demo') stopDemo(); if (keep !== 'file' && audioEl) audioEl.pause(); if (keep !== 'mic') stopMic(); }
+function loadFile(f) {
+  if (!f) return; ensureAudio(); actx.resume(); stopOthers('file');
+  mode = 'file'; trackName = f.name.replace(/\.[^.]+$/, ''); audioEl.src = URL.createObjectURL(f);
+  audioEl.play().then(() => { playing = true; ui(); }).catch(() => { playing = false; ui(); toast('Press Play to start the recording.'); });
+}
+async function toggleMic() {
+  if (mode === 'mic' && micStream) { stopMic(); playing = false; mode = 'none'; trackName = ''; ui(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t use the microphone here. Try Chrome on GitHub Pages or localhost.', 4500); return; }
+  try {
+    ensureAudio(); await actx.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    stopOthers('mic');
+    micStream = stream; micSrc = actx.createMediaStreamSource(stream); micSrc.connect(analyser);
+    mode = 'mic'; trackName = 'Live microphone'; micClock0 = actx.currentTime; peakLevel = .004; playing = true; ui();
+  } catch (err) {
+    toast(err && err.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow it in the address bar, then try again.' : 'Couldn’t open the microphone (' + (err && err.name || 'error') + ').', 4500);
+  }
+}
+function togglePlay() {
+  if (mode === 'none' || mode === 'mic') return startDemo();
+  if (mode === 'demo') { if (playing) { stopDemo(); playing = false; ui(); } else startDemo(); return; }
+  actx.resume(); if (audioEl.paused) audioEl.play().then(() => { playing = true; ui(); }); else { audioEl.pause(); playing = false; ui(); }
+}
+function nowTime() {
+  if (mode === 'file' && audioEl) return audioEl.currentTime;
+  if (mode === 'demo') return playing ? actx.currentTime - demoClock0 : demoElapsed;
+  if (mode === 'mic') return actx.currentTime - micClock0;
+  return 0;
+}
+function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return String(m).padStart(2, '0') + ':' + s.toFixed(1).padStart(4, '0'); }
+const ICON_PLAY = '<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0L10 6L0 12Z" fill="currentColor"/></svg>';
+const ICON_PAUSE = '<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><rect width="3.5" height="12" fill="currentColor"/><rect x="6.5" width="3.5" height="12" fill="currentColor"/></svg>';
+function ui() {
+  const live = playing && mode !== 'mic';
+  $('play').innerHTML = live ? ICON_PAUSE + 'Pause' : ICON_PLAY + 'Play';
+  $('mic').classList.toggle('on', mode === 'mic');
+  $('mic').textContent = mode === 'mic' ? 'Mic on' : 'Live mic';
+}
+const blurAfter = fn => e => { e.currentTarget.blur(); fn(e); };
+$('file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+$('mic').addEventListener('click', blurAfter(toggleMic));
+$('play').addEventListener('click', blurAfter(togglePlay));
+$('clear').addEventListener('click', blurAfter(() => { specimens = []; }));
+$('empty').addEventListener('click', blurAfter(() => { sticks = []; syllableCount = 0; usedCount = 0; toast('The nest is empty. Play some birdsong to build a new one.'); }));
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+
+/* ============ THE NEST ============ */
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, dpr = 1, nest = { cx: 0, cy: 0, rx: 0, ry: 0, S: 60, specH: 200 };
+let sticks = [], usedCount = 0, snap = .55, lastLabel = null;
+const rgb = (c, k = 1, a = 1) => `rgba(${Math.round(c[0] * k)},${Math.round(c[1] * k)},${Math.round(c[2] * k)},${a})`;
+const LOW = [66, 44, 26], HIGH = [190, 158, 104];   // low notes = dark bark, high notes = pale straw
+
+/* One syllable → one stick.
+   length ← how long the sound lasted   angle ← how fast the pitch slid (steady = flat, fast sweep = steep)
+   thickness ← how loud                  bend + side shoots ← trill
+   colour ← pitch (low = dark, high = pale)   place ← time winds around the nest; pitch sets distance from the centre */
+function addStick(f) {
+  const len = nest.S * (.3 + 1.4 * Math.sqrt(Math.min(f.dur, .7) / .7));
+  const a = -Math.atan(f.slope / 2.5);
+  const theta = (nowTime() / 26) * TAU + (Math.random() - .5) * .9;
+  const r = clamp(.12 + .78 * f.pitch + (Math.random() - .5) * .35, .05, 1);
+  const x = nest.cx + Math.cos(theta) * r * nest.rx, y = nest.cy + Math.sin(theta) * r * nest.ry;
+  const c = LOW.map((v, i) => v + (HIGH[i] - v) * clamp(f.pitch * 1.2 - .1));
+  const st = {
+    hx: x, hy: y, ha: a, x, y, a, vx: 0, vy: 0, va: 0, len, w: 1.6 + f.loud * 4,
+    c, bend: (Math.random() < .5 ? -1 : 1) * (.02 + f.trill * .1), taper: .4 + Math.random() * .3, flip: Math.random() < .5 ? 1 : -1,
+    shoot: f.trill > .35 ? .3 + Math.random() * .4 : 0, shootA: (Math.random() < .5 ? 1 : -1) * .6,
+    born: performance.now(), info: f,
+  };
+  sticks.push(st);
+  lastLabel = { x, y: y - len * .6, t0: performance.now(), text: `${f.dur.toFixed(2)} s · ${Math.abs(f.slope) < .6 ? 'steady' : f.slope > 0 ? 'rising' : 'falling'}${f.trill > .35 ? ' · trill' : ''}` };
+}
+
+function layout() {
+  const top = $('bar').getBoundingClientRect().height;
+  $('stage').style.top = top + 'px';
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = Math.max(380, window.innerHeight - top);
+  cv.width = W * dpr; cv.height = H * dpr;
+  const specH = Math.min(210, Math.max(150, H * .3)), areaH = H - specH;
+  const old = { ...nest };
+  nest = { cx: W / 2, cy: areaH / 2 + 8, rx: Math.min(W * .4, areaH * .62), ry: areaH * .38, S: Math.max(34, Math.min(88, areaH * .16)), specH };
+  if (old.rx) for (const s of sticks) {             // keep the nest's shape when the window changes size
+    const k = nest.S / old.S;
+    for (const [p, q, c0, c1, rr0, rr1] of [['x', 'hx', 'cx', 'cx', 'rx', 'rx'], ['y', 'hy', 'cy', 'cy', 'ry', 'ry']]) {
+      s[p] = nest[c1] + (s[p] - old[c0]) / old[rr0] * nest[rr1]; s[q] = nest[c1] + (s[q] - old[c0]) / old[rr0] * nest[rr1];
+    }
+    s.len *= k;
+  }
+  grainPat = ctx.createPattern(grain, 'repeat');
+}
+const grain = document.createElement('canvas'); grain.width = grain.height = 220;
+(() => { const g = grain.getContext('2d'), im = g.createImageData(220, 220); for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 10; } g.putImageData(im, 0, 0); })();
+let grainPat = null;
+window.addEventListener('resize', layout);
+$('snap').addEventListener('input', e => { snap = +e.target.value; $('snapv').textContent = Math.round(snap * 100) + '%'; });
+
+/* the song barely moves what it has built: sticks just tremble with loudness */
+function settleNest() {
+  const ag = .01 + level * .25;
+  for (const s of sticks) {
+    s.vx = s.vx * .85 + (s.hx - s.x) * .02 + (Math.random() - .5) * ag;
+    s.vy = s.vy * .85 + (s.hy - s.y) * .02 + (Math.random() - .5) * ag;
+    s.va = s.va * .85 + (s.ha - s.a) * .02 + (Math.random() - .5) * ag * .01;
+    s.x += s.vx; s.y += s.vy; s.a += s.va;
+  }
+}
+
+/* ============ TWIG RENDERING ============ */
+function twigPoly(cx, cy, a, len, st, wk = 1) {
+  const c = Math.cos(a), s = Math.sin(a), N = 7, L = [], R = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N - .5, t = st.flip > 0 ? i / N : 1 - i / N;
+    const hw = (st.w * wk / 2) * lerp(1, st.taper, t), by = st.bend * (1 - 4 * u * u) * len, lx = u * len;
+    L.push([cx + lx * c - (by - hw) * s, cy + lx * s + (by - hw) * c]);
+    R.push([cx + lx * c - (by + hw) * s, cy + lx * s + (by + hw) * c]);
+  }
+  return L.concat(R.reverse());
+}
+function fillPoly(g, poly) { g.beginPath(); g.moveTo(poly[0][0], poly[0][1]); for (let i = 1; i < poly.length; i++) g.lineTo(poly[i][0], poly[i][1]); g.closePath(); g.fill(); }
+function shootLine(cx, cy, a, len, st) {
+  if (!st.shoot) return null;
+  const bx = cx + Math.cos(a) * len * (st.shoot - .5), by = cy + Math.sin(a) * len * (st.shoot - .5), ba = a + st.shootA;
+  return [bx, by, bx + Math.cos(ba) * len * .2, by + Math.sin(ba) * len * .2];
+}
+function drawTwig(g, cx, cy, a, len, st, o = {}) {
+  const wk = o.wk || 1, alpha = o.alpha == null ? 1 : o.alpha, dark = o.dark || 1, lift = o.lift || 0;
+  const poly = twigPoly(cx, cy, a, len, st, wk);
+  if (!o.noShadow) { const off = 1.4 + lift * 6; g.fillStyle = `rgba(60,38,18,${(.16 + lift * .1) * alpha})`; fillPoly(g, poly.map(([x, y]) => [x + off * .7, y + off])); }
+  g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, poly);
+  if (!o.noHighlight && st.w * wk > 2) {
+    g.strokeStyle = rgb(st.c, 1.35 * dark, .45 * alpha); g.lineWidth = Math.max(.6, st.w * wk * .22); g.lineCap = 'round';
+    const n = poly.length / 2; g.beginPath(); g.moveTo(poly[1][0], poly[1][1]); for (let i = 2; i < n - 1; i++) g.lineTo(poly[i][0], poly[i][1]); g.stroke();
+  }
+  const sh = shootLine(cx, cy, a, len, st);
+  if (sh) { g.strokeStyle = rgb(st.c, dark, alpha); g.lineWidth = Math.max(.8, st.w * wk * .45); g.lineCap = 'round'; g.beginPath(); g.moveTo(sh[0], sh[1]); g.lineTo(sh[2], sh[3]); g.stroke(); }
+}
+
+/* ============ EXTRACTION (uses the sticks up) ============ */
+const FOUND_MAX = 5;   // a stroke counts as found only if some stick fits it at least this well
+let extracting = null, specimens = [], fadeBackT0 = -1e9;
+function angDiff(a, b) { let d = Math.abs(((a - b) % Math.PI + Math.PI) % Math.PI); return Math.min(d, Math.PI - d); }
+function findLetter(ch) {
+  const strokes = STROKES[ch], sx = nest.rx * .7, sy = nest.ry * .65;
+  let best = null;
+  for (let gx = -1; gx <= 1.001; gx += .2) for (let gy = -1; gy <= 1.001; gy += .2)
+  for (const sc of [.8, 1, 1.25]) for (const rot of [-.25, 0, .25]) {
+    const px = nest.cx + gx * sx, py = nest.cy + gy * sy, S = nest.S * sc, c = Math.cos(rot), sn = Math.sin(rot);
+    let total = 0; const used = new Set(), pairs = [];
+    for (const st of strokes) {
+      const mx = px + (st.mx * c - st.my * sn) * S, my = py + (st.mx * sn + st.my * c) * S, ta = st.ang + rot, tl = st.len * S;
+      let bi = -1, bc = 1e9;
+      for (let i = 0; i < sticks.length; i++) {
+        if (used.has(i)) continue;
+        const s = sticks[i], dx = s.x - mx, dy = s.y - my, d2 = (dx * dx + dy * dy) / (S * S * .09);
+        if (d2 > 9) continue;
+        const cost = d2 + Math.pow(angDiff(s.a, ta) / .35, 2) + Math.pow((s.len - tl) / (.45 * tl), 2);
+        if (cost < bc) { bc = cost; bi = i; }
+      }
+      if (bi >= 0 && bc <= FOUND_MAX) used.add(bi); else { bi = -1; bc = 9; }
+      total += bc; pairs.push({ stick: bi >= 0 ? sticks[bi] : null, mx, my, ta, tl, st });
+      if (best && total > best.total) break;
+    }
+    if (pairs.length === strokes.length && (!best || total < best.total)) best = { total, pairs, px, py, S, rot };
+  }
+  const found = best.pairs.filter(p => p.stick).length;
+  best.found = found; best.of = strokes.length;
+  return best;
+}
+function pulled(p, k) {
+  const s = p.stick; if (!s) return null;
+  let ta = p.ta; while (ta - s.a > Math.PI / 2) ta -= Math.PI; while (s.a - ta > Math.PI / 2) ta += Math.PI;
+  return { x: lerp(s.x, p.mx, k), y: lerp(s.y, p.my, k), a: lerp(s.a, ta, k), len: lerp(s.len, p.tl, k), st: s };
+}
+function letterSegs(place, k) {
+  const segs = [], missing = [], c = Math.cos(-place.rot), s = Math.sin(-place.rot);
+  for (const p of place.pairs) {
+    const q = pulled(p, k);
+    if (!q) { missing.push(p.st); continue; }
+    const X = (q.x - place.px) / place.S, Y = (q.y - place.py) / place.S, st = q.st;
+    segs.push({ x: X * c - Y * s, y: X * s + Y * c, a: q.a - place.rot, len: q.len / place.S,
+      st: { w: st.w, c: st.c, bend: st.bend, taper: st.taper, flip: st.flip, shoot: st.shoot, shootA: st.shootA } });
+  }
+  return { segs, missing };
+}
+function press(ch) {
+  if (!STROKES[ch]) return;
+  if (extracting) commit();
+  if (!sticks.length) { toast('The nest is empty. Press Play (or load birdsong) to build it first.'); return; }
+  const place = findLetter(ch);
+  if (!place.found) { toast(`Not enough song yet to find any part of ${ch}. Keep listening.`); return; }
+  const { segs, missing } = letterSegs(place, snap);
+  extracting = { ch, place, t0: performance.now(), k: snap, segs, missing, ts: fmt(nowTime()) };
+}
+function commit() {
+  const E = extracting; if (!E) return;
+  specimens.push({ ch: E.ch, segs: E.segs, missing: E.missing, ts: E.ts, found: E.place.found, of: E.place.of });
+  if (specimens.length > 400) specimens.shift();
+  const gone = new Set(E.place.pairs.map(p => p.stick).filter(Boolean));
+  sticks = sticks.filter(s => !gone.has(s)); usedCount += gone.size;          // the letter uses these sticks up
+  extracting = null; fadeBackT0 = performance.now();
+}
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.key === 'Backspace') { e.preventDefault(); if (extracting) extracting = null; else specimens.pop(); return; }
+  if (e.key === ' ') { e.preventDefault(); if (extracting) commit(); specimens.push({ ch: ' ' }); return; }
+  if (e.key.length === 1 && /[a-z]/i.test(e.key)) { e.preventDefault(); press(e.key.toUpperCase()); }
+});
+
+/* ============ PLATE ============ */
+function plate() {
+  const top = H - nest.specH, cell = Math.min(80, (nest.specH - 58) * .56), gap = cell * .32, rowH = cell * 1.62;
+  return { top, cell, gap, rowH, perRow: Math.max(1, Math.floor((W - 48) / (cell + gap))), rows: Math.max(1, Math.floor((nest.specH - 46) / rowH)) };
+}
+function slotOf(index, total, P) {
+  const start = Math.max(0, total - P.perRow * P.rows), j = index - start; if (j < 0) return null;
+  const col = j % P.perRow, row = Math.floor(j / P.perRow), x0 = 24 + col * (P.cell + P.gap), y0 = P.top + 42 + row * P.rowH;
+  return { x0, y0, cx: x0 + P.cell / 2, cy: y0 + P.cell * .6, S: P.cell / 1.35 };
+}
+function drawLetter(g, sp, cx, cy, S, rot, opts = {}) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  if (sp.missing && sp.missing.length && !opts.noGhost) {
+    g.setLineDash([2, 4]); g.strokeStyle = 'rgba(194,84,31,.6)'; g.lineWidth = 1.2; g.lineCap = 'round';
+    for (const m of sp.missing) {
+      const dx = Math.cos(m.ang) * m.len / 2, dy = Math.sin(m.ang) * m.len / 2;
+      const p = (x, y) => [cx + (x * c - y * s) * S, cy + (x * s + y * c) * S];
+      const a = p(m.mx - dx, m.my - dy), b = p(m.mx + dx, m.my + dy);
+      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    }
+    g.setLineDash([]);
+  }
+  for (const q of sp.segs) {
+    const x = cx + (q.x * c - q.y * s) * S, y = cy + (q.x * s + q.y * c) * S;
+    drawTwig(g, x, y, q.a + rot, q.len * S, q.st, { wk: opts.wk || Math.max(.55, S / nest.S), dark: opts.dark || .82, lift: opts.lift || 0, noShadow: opts.noShadow });
+  }
+}
+
+/* ============ DRAW ============ */
+const T_FADE = 220, T_MOVE0 = 120, T_STAG = 70, T_MOVE = 520, T_HOLD = 1350, T_FLY = 480;
+function draw(now) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#F3EEE4'; ctx.fillRect(0, 0, W, H);
+  if (grainPat) { ctx.fillStyle = grainPat; ctx.fillRect(0, 0, W, H); }
+  const gr = ctx.createRadialGradient(nest.cx, nest.cy + nest.ry * .15, nest.ry * .2, nest.cx, nest.cy + nest.ry * .15, nest.rx * 1.05);
+  gr.addColorStop(0, 'rgba(120,85,45,.09)'); gr.addColorStop(1, 'rgba(120,85,45,0)');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(nest.cx, nest.cy + nest.ry * .15, nest.rx * 1.05, nest.ry * 1.05, 0, 0, TAU); ctx.fill();
+  if (!sticks.length && !extracting) {
+    ctx.setLineDash([4, 7]); ctx.strokeStyle = 'rgba(125,114,102,.45)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(nest.cx, nest.cy, nest.rx, nest.ry, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#7d7266'; ctx.font = "500 14px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center';
+    ctx.fillText('The nest is empty. Press Play: every syllable the bird sings adds one stick.', nest.cx, nest.cy);
+  }
+  const E = extracting, et = E ? now - E.t0 : 0;
+  const dim = E ? 1 - .82 * ease(clamp(et / T_FADE)) : lerp(.18, 1, ease(clamp((now - fadeBackT0) / 320)));
+  const chosen = new Set(E ? E.place.pairs.map(p => p.stick).filter(Boolean) : []);
+  for (const s of sticks) {
+    if (chosen.has(s)) continue;
+    const g = easeOut(clamp((now - s.born) / 450));
+    drawTwig(ctx, s.x, s.y + (1 - g) * -18, s.a, s.len * g, s, { alpha: dim * g, lift: (1 - g) * .8 });
+  }
+  if (lastLabel && !E) {
+    const a = 1 - clamp((now - lastLabel.t0 - 900) / 500);
+    if (a > 0) { ctx.globalAlpha = a; ctx.fillStyle = '#C2541F'; ctx.font = "500 11px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center'; ctx.fillText(lastLabel.text, lastLabel.x, lastLabel.y); ctx.globalAlpha = 1; }
+  }
+  const P = plate();
+  if (E) {
+    const pl = E.place;
+    ctx.setLineDash([3, 5]); ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+    pl.pairs.forEach((p, i) => {
+      const g = clamp((et - i * T_STAG) / 260) * (et > T_HOLD ? 1 - clamp((et - T_HOLD) / 200) : 1);
+      if (g <= 0) return;
+      const dx = Math.cos(p.ta) * p.tl / 2 * g, dy = Math.sin(p.ta) * p.tl / 2 * g;
+      ctx.strokeStyle = p.stick ? `rgba(194,84,31,${.5 * g})` : `rgba(194,84,31,${.9 * g})`;
+      ctx.lineWidth = p.stick ? 1.4 : 2;
+      ctx.beginPath(); ctx.moveTo(p.mx - dx, p.my - dy); ctx.lineTo(p.mx + dx, p.my + dy); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    if (et < T_HOLD) {
+      pl.pairs.forEach((p, i) => {
+        const m = ease(clamp((et - T_MOVE0 - i * T_STAG) / T_MOVE)), q = pulled(p, m * E.k); if (!q) return;
+        drawTwig(ctx, q.x, q.y, q.a, q.len, q.st, { wk: 1.15, dark: lerp(1, .82, m), lift: Math.sin(m * Math.PI) * .9 + m * .3 });
+      });
+      ctx.globalAlpha = clamp((et - 350) / 300); ctx.fillStyle = '#C2541F'; ctx.font = "600 15px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center';
+      const msg = pl.found === pl.of ? `${E.ch} — all ${pl.of} strokes found` : `${E.ch} — ${pl.found} of ${pl.of} strokes found`;
+      ctx.fillText(msg, pl.px, pl.py - pl.S * 1.1); ctx.globalAlpha = 1;
+    } else {
+      const f = easeOut(clamp((et - T_HOLD) / T_FLY)), slot = slotOf(specimens.length, specimens.length + 1, P);
+      const tx = slot ? slot.cx : pl.px, ty = slot ? slot.cy : pl.py, tS = slot ? slot.S : pl.S;
+      drawLetter(ctx, { segs: E.segs, missing: E.missing }, lerp(pl.px, tx, f), lerp(pl.py, ty, f), lerp(pl.S, tS, f), lerp(pl.rot, 0, f), { lift: .3 * (1 - f), wk: lerp(1.15, Math.max(.55, tS / nest.S), f), noGhost: f < .6 });
+      if (et > T_HOLD + T_FLY) commit();
+    }
+  }
+  drawPlate(P, !!(E && et >= T_HOLD));
+  drawHud();
+}
+function drawPlate(P, flying) {
+  const top = P.top;
+  ctx.fillStyle = '#E8E0D1'; ctx.fillRect(0, top, W, H - top);
+  if (grainPat) { ctx.fillStyle = grainPat; ctx.fillRect(0, top, W, H - top); }
+  ctx.fillStyle = '#cdbfa9'; ctx.fillRect(0, top, W, 1); ctx.fillRect(0, top + 4, W, 1);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#1c1712'; ctx.font = "600 15px 'Inter', Arial, sans-serif";
+  ctx.fillText('Letters built from ' + (trackName || '— no song yet'), 24, top + 27);
+  const n = specimens.filter(s => s.ch !== ' ').length;
+  ctx.textAlign = 'right'; ctx.fillStyle = '#7d7266'; ctx.font = "500 10px 'Inter', Arial, sans-serif";
+  ctx.fillText(n + (n === 1 ? ' LETTER' : ' LETTERS'), W - 24, top + 26);
+  ctx.fillStyle = 'rgba(160,140,115,.25)';
+  for (let r = 0; r < P.rows; r++) ctx.fillRect(24, top + 42 + r * P.rowH + P.cell * 1.18, W - 48, 1);
+  let num = 0;
+  specimens.forEach((sp, idx) => {
+    if (sp.ch !== ' ') num++;
+    const slot = slotOf(idx, specimens.length + (flying ? 1 : 0), P); if (!slot || sp.ch === ' ') return;
+    drawLetter(ctx, sp, slot.cx, slot.cy, slot.S, 0, {});
+    ctx.textAlign = 'center'; ctx.fillStyle = '#7d7266'; ctx.font = "400 9px 'Inter', Arial, sans-serif";
+    ctx.fillText('No.' + String(num).padStart(2, '0') + '  ' + sp.found + '/' + sp.of, slot.cx, slot.y0 + P.cell * 1.34);
+    ctx.fillText(sp.ts, slot.cx, slot.y0 + P.cell * 1.34 + 11);
+  });
+  if (!specimens.length && !flying) {
+    ctx.textAlign = 'left'; ctx.fillStyle = '#7d7266'; ctx.font = "400 13px 'Inter', Arial, sans-serif";
+    ctx.fillText('Let the bird build the nest, then type. Each letter uses up the sticks it’s made from,', 24, top + 66);
+    ctx.fillText('so how much you can write depends on how much the bird sang.', 24, top + 86);
+  }
+}
+function drawHud() {
+  const x = 22, y = 16;
+  ctx.textAlign = 'left'; ctx.font = "500 10px 'Inter', Arial, sans-serif";
+  ctx.fillStyle = '#7d7266'; ctx.fillText('LISTENING', x, y + 8);
+  ctx.fillStyle = '#ddd3c3'; ctx.fillRect(x, y + 13, 130, 3);
+  ctx.fillStyle = '#C2541F'; ctx.fillRect(x, y + 13, 130 * clamp(level), 3);
+  if (syl) { ctx.beginPath(); ctx.arc(x + 140, y + 14, 4, 0, TAU); ctx.fill(); }
+  ctx.font = "600 22px 'Inter', Arial, sans-serif"; ctx.fillStyle = '#1c1712'; ctx.fillText(String(sticks.length), x, y + 52);
+  const nw = ctx.measureText(String(sticks.length)).width;
+  ctx.font = "400 11px 'Inter', Arial, sans-serif"; ctx.fillStyle = '#7d7266';
+  ctx.fillText('sticks in the nest', x + nw + 6, y + 51);
+  ctx.fillText(`${syllableCount} syllables heard · ${usedCount} sticks used`, x, y + 70);
+  ctx.textAlign = 'right';
+  ctx.fillText((trackName ? trackName + '  ·  ' : '') + fmt(nowTime()), W - 22, 24);
+  ctx.fillText('length = duration · angle = pitch slide · width = loudness · colour = pitch · bend = trill', W - 22, 42);
+  if (!document.hasFocus()) { ctx.fillStyle = '#C2541F'; ctx.fillText('Click the page so it can hear your keys', W - 22, 60); }
+}
+
+/* ============ EXPORT ============ */
+function exportLayout() {
+  const per = 14, S = 100, cellW = S * 1.25, rowH = S * 1.85, pad = S * .6, words = []; let cur = [];
+  for (const sp of specimens) { if (sp.ch === ' ') { if (cur.length) words.push(cur); cur = []; } else cur.push(sp); }
+  if (cur.length) words.push(cur);
+  const pos = []; let col = 0, row = 0, maxCol = 0;
+  for (const w of words) {
+    if (col > 0 && col + w.length > per) { col = 0; row++; }
+    for (const sp of w) { if (col >= per) { col = 0; row++; } pos.push({ sp, cx: pad + col * cellW + S / 2, cy: pad + row * rowH + S * .7 }); col++; maxCol = Math.max(maxCol, col); }
+    col++;
+  }
+  return { pos, S, w: pad * 2 + Math.max(1, maxCol) * cellW - (cellW - S), h: pad * 2 + (row + 1) * rowH - (rowH - S * 1.4) };
+}
+function download(blob, name) {
+  if (window.self !== window.top) toast('If nothing downloads, open the page directly. Some embedded previews block downloads.', 5000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; }
+$('svg').addEventListener('click', blurAfter(() => {
+  if (!specimens.some(s => s.ch !== ' ')) return toast('Type some letters first.');
+  const L = exportLayout(), wk = 1.35, paths = [];
+  for (const { sp, cx, cy } of L.pos) for (const q of sp.segs) {
+    const x = cx + q.x * L.S, y = cy + q.y * L.S, poly = twigPoly(x, y, q.a, q.len * L.S, q.st, wk);
+    paths.push(`<path d="M${poly.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}Z" fill="${rgb(q.st.c, .82)}"/>`);
+    const sh = shootLine(x, y, q.a, q.len * L.S, q.st);
+    if (sh) paths.push(`<line x1="${sh[0].toFixed(1)}" y1="${sh[1].toFixed(1)}" x2="${sh[2].toFixed(1)}" y2="${sh[3].toFixed(1)}" stroke="${rgb(q.st.c, .82)}" stroke-width="${(q.st.w * wk * .45).toFixed(2)}" stroke-linecap="round"/>`);
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.w.toFixed(0)} ${L.h.toFixed(0)}" width="${L.w.toFixed(0)}" height="${L.h.toFixed(0)}">\n<title>Song Nest — ${trackName || 'untitled'}</title>\n${paths.join('\n')}\n</svg>`;
+  download(new Blob([svg], { type: 'image/svg+xml' }), `song-nest-letters-${stamp()}.svg`);
+}));
+$('png').addEventListener('click', blurAfter(() => {
+  if (!specimens.some(s => s.ch !== ' ')) return toast('Type some letters first.');
+  const L = exportLayout(), k = 3, c = document.createElement('canvas');
+  c.width = Math.ceil(L.w * k); c.height = Math.ceil(L.h * k);
+  const g = c.getContext('2d'); g.scale(k, k);
+  for (const { sp, cx, cy } of L.pos) for (const q of sp.segs) drawTwig(g, cx + q.x * L.S, cy + q.y * L.S, q.a, q.len * L.S, q.st, { wk: 1.35, dark: .82, noShadow: true });
+  c.toBlob(b => download(b, `song-nest-letters-${stamp()}.png`), 'image/png');
+}));
+
+/* ============ LOOP ============ */
+function frame(now) {
+  listen();
+  if (!extracting) settleNest();
+  draw(now);
+  requestAnimationFrame(frame);
+}
+layout();
+ui();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

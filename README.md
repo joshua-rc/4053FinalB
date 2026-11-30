@@ -35,3 +35,12 @@ To update it later, upload the new `index.html` to the repo again (it replaces t
 - `findLetter`: the search that finds a letter in the nest.
 - `BARK`: the stick colors. `twigPoly` / `drawTwig`: how a twig is drawn.
 - `T_FADE`, `T_MOVE`, `T_HOLD`, `T_FLY`: the extraction animation timing (milliseconds).
+
+## Song Nest (prototype)
+`song-nest/index.html` is a second version, live at https://joshua-rc.github.io/4053FinalB/song-nest/.
+The nest starts empty and the bird builds it: every syllable it sings adds one stick.
+- length = how long the sound lasted
+- angle = how fast the pitch slid (steady notes lie flat, fast sweeps stand up)
+- thickness = loudness, colour = pitch (low notes dark, high notes pale), bend and side shoots = trill
+Typing a letter uses up the sticks it's made from, so how much you can write depends on how much the bird sang.
+Strokes the nest couldn't supply are drawn as dotted lines, and each letter is labelled with how many strokes were found.
