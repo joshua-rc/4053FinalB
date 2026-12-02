@@ -38,9 +38,13 @@ To update it later, upload the new `index.html` to the repo again (it replaces t
 
 ## Song Nest (prototype)
 `song-nest/index.html` is a second version, live at https://joshua-rc.github.io/4053FinalB/song-nest/.
-The nest starts empty and the bird builds it: every syllable it sings adds one stick.
-- length = how long the sound lasted
-- angle = how fast the pitch slid (steady notes lie flat, fast sweeps stand up)
+The nest starts empty and the bird builds it: each gesture of song (a note, a chip, one side of a warble) adds one stick.
+- length = how long the gesture lasted, compared with this bird's other sounds
+- angle = how fast the pitch slid, compared with this bird's other slides (steady notes always lie flat; its steepest sweeps stand up)
 - thickness = loudness, colour = pitch (low notes dark, high notes pale), bend and side shoots = trill
-Typing a letter uses up the sticks it's made from, so how much you can write depends on how much the bird sang.
-Strokes the nest couldn't supply are drawn as dotted lines, and each letter is labelled with how many strokes were found.
+Typing a letter uses up the sticks it's made from. A stick can be broken shorter to fit a stroke, and the offcut goes back in the nest.
+Strokes the nest couldn't supply are drawn as dotted lines.
+
+- **Whole song** reads an entire recording at once (or 40 s of demo song if no file is loaded) and builds its full nest in about a second.
+- **Specimen sheet** saves a print-ready 11 × 17 in SVG: the nest, A–Z found in it, a sample line that uses the nest up, and the sonogram.
+  Fill in the bracketed recording credit and names before printing (open the SVG in Illustrator, Inkscape or a browser).

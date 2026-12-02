@@ -39,12 +39,14 @@
     <button id="play" class="primary" title="Plays demo birdsong until you load a recording"></button>
     <label title="Load an audio file (or drop one on the page)">Load audio<input type="file" id="file" accept="audio/*,video/*"></label>
     <button id="mic" title="Listen to real birds through your microphone">Live mic</button>
+    <button id="whole" title="Read the whole recording at once and build its full nest (uses the demo song if no file is loaded)">Whole song</button>
   </div>
   <label class="ctl"><span>Snap</span><input type="range" id="snap" min="0" max="1" step="0.01" value="0.55"><b id="snapv">55%</b></label>
   <div class="end">
     <div class="seg">
       <button id="svg" title="Save the extracted letters as a vector file">Save SVG</button>
       <button id="png" title="Save the extracted letters as a transparent PNG">Save PNG</button>
+      <button id="sheet" title="Save a print-ready 11 × 17 in type specimen of this nest">Specimen sheet</button>
     </div>
     <button id="clear" class="ghost" title="Remove the extracted letters (their sticks don’t come back)">Clear letters</button>
     <button id="empty" class="ghost" title="Throw the nest away and start from silence">Empty nest</button>
@@ -136,32 +138,64 @@ function listen() {
   for (let i = b0; i <= b1; i++) if (fdb[i] > pv) { pv = fdb[i]; pk = i; }
   const a = fdb[pk - 1], b = fdb[pk], c = fdb[pk + 1], den = a - 2 * b + c;
   const hz = (pk + (den ? clamp(.5 * (a - c) / den, -1, 1) : 0)) * binHz;
-  const t = nowTime();
+  processFrame(nowTime(), lvl, hz, 1 / 60);
+}
+/* shared by live listening and whole-song reading */
+function processFrame(t, lvl, hz, dt) {
   if (!syl) {
     if (lvl > .24) { syl = { t0: t, frames: [] }; quietFrames = 0; }
   }
   if (syl) {
-    if (lvl > .12) { syl.frames.push({ t, hz, lvl }); quietFrames = 0; }
-    else if (++quietFrames >= 3) endSyllable();
+    if (lvl > .12) { syl.frames.push({ t, hz, lvl, dt }); quietFrames = 0; }
+    else if ((quietFrames += dt) >= .045) endSyllable();
     if (syl && t - syl.t0 > .9) endSyllable();                // split very long notes
   }
 }
 function endSyllable() {
   const s = syl; syl = null; if (!s || s.frames.length < 2) return;
-  const fr = s.frames, dur = fr[fr.length - 1].t - fr[0].t + 1 / 60;
-  if (dur < .025) return;
+  syllableCount++;
+  for (const piece of splitSyllable(s.frames)) stickFrom(piece);
+}
+/* Fast chip runs blur into one sound, and warbles go up and down within one breath.
+   Split at loudness dips, then at clear pitch turns, so each gesture gets its own stick. */
+function splitSyllable(fr) {
+  const peak = Math.max(...fr.map(f => f.lvl)), parts = []; let cur = [];
+  for (let i = 0; i < fr.length; i++) {
+    const dip = i > 0 && i < fr.length - 1 && fr[i].lvl < peak * .45 && fr[i].lvl < fr[i - 1].lvl && fr[i].lvl <= fr[i + 1].lvl;
+    if (dip && cur.length >= 2) { parts.push(cur); cur = []; continue; }
+    cur.push(fr[i]);
+  }
+  if (cur.length) parts.push(cur);
+  const out = [];
+  for (const seg of parts) {
+    const raw = seg.map(f => Math.log2(f.hz));
+    const oct = raw.map((_, i) => median(raw.slice(Math.max(0, i - 1), i + 2)));     // smooth pitch jitter
+    const pieces = []; let st = 0, ext = 0, dir = 0;
+    for (let i = 1; i < seg.length; i++) {
+      if (!dir) { if (Math.abs(oct[i] - oct[st]) > .08) { dir = Math.sign(oct[i] - oct[st]); ext = i; } continue; }
+      if ((oct[i] - oct[ext]) * dir > 0) ext = i;
+      else if ((oct[ext] - oct[i]) * dir > .2 && seg[ext].t - seg[st].t >= .03) { pieces.push(seg.slice(st, ext + 1)); st = ext; ext = i; dir = -dir; }
+    }
+    pieces.push(seg.slice(st));
+    // more than four turns in one breath is a trill: keep it as one bent stick rather than a tangle
+    if (pieces.length > 4) out.push(seg); else out.push(...pieces);
+  }
+  return out.filter(p => p.length >= 2 && p[p.length - 1].t - p[0].t + p[0].dt >= .03);
+}
+function stickFrom(fr) {
+  const dur = fr[fr.length - 1].t - fr[0].t + fr[0].dt;
+  if (dur < .02) return;
   const n = Math.min(3, Math.ceil(fr.length / 3));
   const p0 = median(fr.slice(0, n).map(f => f.hz)), p1 = median(fr.slice(-n).map(f => f.hz));
   const slope = Math.log2(p1 / p0) / dur;                     // octaves per second
   const pitch = clamp(Math.log(median(fr.map(f => f.hz)) / 700) / Math.log(10000 / 700));
   const loud = Math.max(...fr.map(f => f.lvl));
-  // trill / warble: how widely the pitch wanders inside the syllable, beyond its overall slide
+  // trill / warble: how widely the pitch wanders inside the gesture, beyond its overall slide
   const oct = fr.map(f => Math.log2(f.hz));
   const resid = oct.map((o, i) => o - (Math.log2(p0) + (Math.log2(p1) - Math.log2(p0)) * i / Math.max(1, oct.length - 1)));
   const spread = Math.sqrt(resid.reduce((t, r) => t + r * r, 0) / resid.length);
-  const trill = clamp((spread - .04) / .14);
-  syllableCount++;
-  addStick({ dur, slope, pitch, loud, trill });
+  const f = { dur, slope, pitch, loud, trill: clamp((spread - .04) / .14), t: (fr[0].t + fr[fr.length - 1].t) / 2 };
+  if (collecting) collecting.push(f); else addStick(f);
 }
 
 /* --- demo birdsong --- */
@@ -192,7 +226,7 @@ function stopMic() { if (micStream) { micStream.getTracks().forEach(t => t.stop(
 function stopOthers(keep) { if (keep !== 'demo') stopDemo(); if (keep !== 'file' && audioEl) audioEl.pause(); if (keep !== 'mic') stopMic(); }
 function loadFile(f) {
   if (!f) return; ensureAudio(); actx.resume(); stopOthers('file');
-  mode = 'file'; trackName = f.name.replace(/\.[^.]+$/, ''); audioEl.src = URL.createObjectURL(f);
+  mode = 'file'; lastFile = f; trackName = f.name.replace(/\.[^.]+$/, ''); audioEl.src = URL.createObjectURL(f);
   audioEl.play().then(() => { playing = true; ui(); }).catch(() => { playing = false; ui(); toast('Press Play to start the recording.'); });
 }
 async function toggleMic() {
@@ -237,6 +271,92 @@ $('empty').addEventListener('click', blurAfter(() => { sticks = []; syllableCoun
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
 
+
+/* ============ WHOLE SONG: read an entire recording at once ============ */
+let lastFile = null, sonogram = null;      // sonogram: { cols: [Float32Array], dur } for the specimen sheet
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h, vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+const SONO_BANDS = 72, SONO_FMIN = 300, SONO_FMAX = 14000;
+function analyseBuffer(buf) {
+  const sr = buf.sampleRate, N = 2048, hop = 512, maxLen = Math.min(buf.length, Math.round(sr * 180));
+  const c0 = buf.getChannelData(0), c1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+  const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(N / 2);
+  const b0 = Math.round(700 * N / sr), b1 = Math.round(10000 * N / sr);
+  const bandEdges = []; for (let k = 0; k <= SONO_BANDS; k++) bandEdges.push(Math.round(SONO_FMIN * Math.pow(SONO_FMAX / SONO_FMIN, k / SONO_BANDS) * N / sr));
+  const frames = [], cols = [];
+  for (let s0 = 0; s0 + N <= maxLen; s0 += hop) {
+    let e = 0;
+    for (let i = 0; i < N; i++) { const v = c1 ? (c0[s0 + i] + c1[s0 + i]) / 2 : c0[s0 + i]; e += v * v; re[i] = v * win[i]; im[i] = 0; }
+    fft(re, im);
+    for (let i = 0; i < N / 2; i++) mag[i] = Math.hypot(re[i], im[i]);
+    let pk = b0; for (let i = b0; i <= b1; i++) if (mag[i] > mag[pk]) pk = i;
+    const la = Math.log(mag[pk - 1] + 1e-9), lb = Math.log(mag[pk] + 1e-9), lc = Math.log(mag[pk + 1] + 1e-9), den = la - 2 * lb + lc;
+    const hz = (pk + (den ? clamp(.5 * (la - lc) / den, -1, 1) : 0)) * sr / N;
+    frames.push({ t: (s0 + N / 2) / sr, rms: Math.sqrt(e / N), hz, dt: hop / sr });
+    const col = new Float32Array(SONO_BANDS);
+    for (let k = 0; k < SONO_BANDS; k++) { let m = 0; for (let i = bandEdges[k]; i <= Math.max(bandEdges[k], bandEdges[k + 1] - 1); i++) m = Math.max(m, mag[i]); col[k] = 20 * Math.log10(m + 1e-9); }
+    cols.push(col);
+  }
+  // loudness relative to this recording: its background noise → 0, its loud calls → 1
+  const sorted = frames.map(f => f.rms).sort((a, b) => a - b);
+  const noise = sorted[Math.floor(sorted.length * .2)] || 0, top = sorted[Math.floor(sorted.length * .98)] || 1e-6;
+  for (const f of frames) f.lvl = clamp((f.rms - noise) / Math.max(1e-9, top - noise));
+  sonogram = { cols, dur: maxLen / sr };
+  return frames;
+}
+async function renderDemo(seconds) {
+  const off = new OfflineAudioContext(1, Math.round(44100 * seconds), 44100);
+  const bus = off.createGain(); bus.gain.value = .9; bus.connect(off.destination);
+  const saveCtx = actx, saveBus = demoBus;
+  actx = off; demoBus = bus;                     // the demo synth schedules into the offline context
+  try { let t = .2; while (t < seconds - 1.5) t += phrase(t, Math.random() < .6 ? 0 : 1) + .3 + Math.random() * 1.1; }
+  finally { actx = saveCtx; demoBus = saveBus; }
+  return off.startRendering();
+}
+let building = false;
+async function buildWholeSong() {
+  if (building) return;
+  ensureAudio(); building = true;
+  try { await buildWholeSongInner(); } finally { building = false; }
+}
+async function buildWholeSongInner() {
+  let buf, name;
+  try {
+    if (mode === 'file' && lastFile) { toast('Reading the whole recording…', 8000); name = trackName; buf = await actx.decodeAudioData(await lastFile.arrayBuffer()); }
+    else { toast('Making 40 s of demo birdsong…', 8000); name = 'Demo birds (synthesised)'; buf = await renderDemo(40); }
+  } catch (err) { toast('Couldn’t read that recording (' + (err && err.name || 'error') + ').', 4500); return; }
+  stopOthers(); playing = false; if (mode !== 'file') mode = 'none'; ui();
+  await new Promise(r => setTimeout(r, 30));     // let the message paint before the heavy work
+  const frames = analyseBuffer(buf);
+  sticks = []; syllableCount = 0; usedCount = 0; hist.dur.length = 0; hist.slope.length = 0; extracting = null;
+  // two passes: hear every sound first, so each stick is scaled against the whole song
+  collecting = []; syl = null;
+  for (const f of frames) processFrame(f.t, f.lvl, f.hz, f.dt);
+  if (syl) endSyllable();
+  const feats = collecting; collecting = null;
+  for (const f of feats) { hist.dur.push(f.dur); hist.slope.push(Math.abs(f.slope)); }
+  lap = Math.max(5, sonogram.dur); bornBase = performance.now();
+  for (const f of feats) addStick(f, true);
+  lap = 26; bornBase = 0;
+  trackName = name;
+  toast(`${sticks.length} sticks from ${syllableCount} sounds in ${fmt(sonogram.dur)}`);
+}
+$('whole').addEventListener('click', blurAfter(buildWholeSong));
+
 /* ============ THE NEST ============ */
 const cv = $('cv'), ctx = cv.getContext('2d');
 let W = 0, H = 0, dpr = 1, nest = { cx: 0, cy: 0, rx: 0, ry: 0, S: 60, specH: 200 };
@@ -244,14 +364,26 @@ let sticks = [], usedCount = 0, snap = .55, lastLabel = null;
 const rgb = (c, k = 1, a = 1) => `rgba(${Math.round(c[0] * k)},${Math.round(c[1] * k)},${Math.round(c[2] * k)},${a})`;
 const LOW = [66, 44, 26], HIGH = [190, 158, 104];   // low notes = dark bark, high notes = pale straw
 
-/* One syllable → one stick.
-   length ← how long the sound lasted   angle ← how fast the pitch slid (steady = flat, fast sweep = steep)
-   thickness ← how loud                  bend + side shoots ← trill
-   colour ← pitch (low = dark, high = pale)   place ← time winds around the nest; pitch sets distance from the centre */
-function addStick(f) {
-  const len = nest.S * (.3 + 1.4 * Math.sqrt(Math.min(f.dur, .7) / .7));
-  const a = -Math.atan(f.slope / 2.5);
-  const theta = (nowTime() / 26) * TAU + (Math.random() - .5) * .9;
+/* One gesture of song → one stick.
+   length ← how long it lasted, compared with this bird's other sounds (its shortest → stubs, its longest → long sticks)
+   angle  ← how fast the pitch slid, compared with this bird's other slides (steady notes stay flat; its steepest sweeps stand up)
+   thickness ← how loud   bend + side shoots ← trill   colour ← pitch (low = dark, high = pale)
+   place ← time winds around the nest (one turn per 26 s live, or per recording); pitch sets distance from the centre */
+const hist = { dur: [], slope: [] };
+let lap = 26, collecting = null, bornBase = 0;
+function rankOf(v, arr) {
+  if (arr.length < 6) return null;
+  let lo = 0, eq = 0; for (const x of arr) { if (x < v) lo++; else if (x === v) eq++; }
+  return (lo + eq / 2) / arr.length;
+}
+function addStick(f, keepHist = false) {
+  if (!keepHist) { hist.dur.push(f.dur); hist.slope.push(Math.abs(f.slope)); if (hist.dur.length > 400) { hist.dur.shift(); hist.slope.shift(); } }
+  const rd = rankOf(f.dur, hist.dur) ?? clamp(Math.sqrt(Math.min(f.dur, .7) / .7));
+  const rs = rankOf(Math.abs(f.slope), hist.slope) ?? clamp(Math.abs(f.slope) / 6);
+  const len = nest.S * (.35 + 1.3 * rd);
+  const steep = Math.abs(f.slope) < .25 ? 0 : rs;                // a truly steady note always lies flat
+  const a = -Math.sign(f.slope) * steep * 1.45;                   // up to about 83°
+  const theta = (f.t / lap) * TAU + (Math.random() - .5) * .5;
   const r = clamp(.12 + .78 * f.pitch + (Math.random() - .5) * .35, .05, 1);
   const x = nest.cx + Math.cos(theta) * r * nest.rx, y = nest.cy + Math.sin(theta) * r * nest.ry;
   const c = LOW.map((v, i) => v + (HIGH[i] - v) * clamp(f.pitch * 1.2 - .1));
@@ -259,7 +391,7 @@ function addStick(f) {
     hx: x, hy: y, ha: a, x, y, a, vx: 0, vy: 0, va: 0, len, w: 1.6 + f.loud * 4,
     c, bend: (Math.random() < .5 ? -1 : 1) * (.02 + f.trill * .1), taper: .4 + Math.random() * .3, flip: Math.random() < .5 ? 1 : -1,
     shoot: f.trill > .35 ? .3 + Math.random() * .4 : 0, shootA: (Math.random() < .5 ? 1 : -1) * .6,
-    born: performance.now(), info: f,
+    born: collecting === null && bornBase ? bornBase + (f.t / lap) * 1600 : performance.now(), info: f,
   };
   sticks.push(st);
   lastLabel = { x, y: y - len * .6, t0: performance.now(), text: `${f.dur.toFixed(2)} s · ${Math.abs(f.slope) < .6 ? 'steady' : f.slope > 0 ? 'rising' : 'falling'}${f.trill > .35 ? ' · trill' : ''}` };
@@ -346,7 +478,9 @@ function findLetter(ch) {
         if (used.has(i)) continue;
         const s = sticks[i], dx = s.x - mx, dy = s.y - my, d2 = (dx * dx + dy * dy) / (S * S * .09);
         if (d2 > 9) continue;
-        const cost = d2 + Math.pow(angDiff(s.a, ta) / .35, 2) + Math.pow((s.len - tl) / (.45 * tl), 2);
+        // a stick can be broken shorter, but never stretched: too long is cheap, too short is not
+        const lc = s.len >= tl ? .15 * Math.pow((s.len - tl) / tl, 2) : Math.pow((tl - s.len) / (.45 * tl), 2);
+        const cost = d2 + Math.pow(angDiff(s.a, ta) / .35, 2) + lc;
         if (cost < bc) { bc = cost; bi = i; }
       }
       if (bi >= 0 && bc <= FOUND_MAX) used.add(bi); else { bi = -1; bc = 9; }
@@ -390,6 +524,15 @@ function commit() {
   if (specimens.length > 400) specimens.shift();
   const gone = new Set(E.place.pairs.map(p => p.stick).filter(Boolean));
   sticks = sticks.filter(s => !gone.has(s)); usedCount += gone.size;          // the letter uses these sticks up
+  // a stick that was broken to fit leaves its offcut behind in the nest
+  for (const p of E.place.pairs) {
+    const s = p.stick; if (!s) continue;
+    const used = lerp(s.len, p.tl, E.k), rest = s.len - used;
+    if (rest > nest.S * .3) {
+      const off = (s.len - rest) / 2, cx = s.x + Math.cos(s.a) * off, cy = s.y + Math.sin(s.a) * off;
+      sticks.push({ ...s, x: cx, y: cy, hx: cx, hy: cy, len: rest, vx: 0, vy: 0, va: 0, born: performance.now(), shoot: 0 });
+    }
+  }
   extracting = null; fadeBackT0 = performance.now();
 }
 window.addEventListener('keydown', e => {
@@ -557,6 +700,123 @@ $('png').addEventListener('click', blurAfter(() => {
   const g = c.getContext('2d'); g.scale(k, k);
   for (const { sp, cx, cy } of L.pos) for (const q of sp.segs) drawTwig(g, cx + q.x * L.S, cy + q.y * L.S, q.a, q.len * L.S, q.st, { wk: 1.35, dark: .82, noShadow: true });
   c.toBlob(b => download(b, `song-nest-letters-${stamp()}.png`), 'image/png');
+}));
+
+
+/* ============ SPECIMEN SHEET (print-ready, 11 × 17 in) ============ */
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function svgTwig(x, y, a, len, st, wk) {
+  const poly = twigPoly(x, y, a, len, st, wk), col = rgb(st.c, .82);
+  let out = `<path d="M${poly.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
+  const sh = shootLine(x, y, a, len, st);
+  if (sh) out += `<line x1="${sh[0].toFixed(2)}" y1="${sh[1].toFixed(2)}" x2="${sh[2].toFixed(2)}" y2="${sh[3].toFixed(2)}" stroke="${col}" stroke-width="${Math.max(.3, st.w * wk * .45).toFixed(2)}" stroke-linecap="round"/>`;
+  return out;
+}
+function svgLetter(sp, cx, cy, S) {
+  let out = '';
+  for (const m of sp.missing || []) {
+    const dx = Math.cos(m.ang) * m.len / 2 * S, dy = Math.sin(m.ang) * m.len / 2 * S, x = cx + m.mx * S, y = cy + m.my * S;
+    out += `<line x1="${(x - dx).toFixed(2)}" y1="${(y - dy).toFixed(2)}" x2="${(x + dx).toFixed(2)}" y2="${(y + dy).toFixed(2)}" stroke="#111" stroke-width=".6" stroke-dasharray="1.6 2.4" stroke-linecap="round"/>`;
+  }
+  for (const q of sp.segs) out += svgTwig(cx + q.x * S, cy + q.y * S, q.a, q.len * S, q.st, Math.max(.35, S / nest.S) * 1.1);
+  return out;
+}
+// write a word from the nest in order, each letter using up its sticks (on a copy, so the real nest is untouched)
+function writeFromNest(text) {
+  const saved = sticks, out = [];
+  sticks = sticks.slice();
+  try {
+    for (const ch of text) {
+      if (ch === ' ') { out.push({ ch: ' ' }); continue; }
+      if (!STROKES[ch] || !sticks.length) continue;
+      const place = findLetter(ch), { segs, missing } = letterSegs(place, snap);
+      out.push({ ch, segs, missing, found: place.found, of: place.of, snap });
+      const gone = new Set(place.pairs.map(p => p.stick).filter(Boolean));
+      sticks = sticks.filter(s => !gone.has(s));
+    }
+  } finally { sticks = saved; }
+  return out;
+}
+function sonogramPNG(w, h) {
+  if (!sonogram || !sonogram.cols.length) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), im = g.createImageData(w, h), cols = sonogram.cols;
+  const all = []; for (let i = 0; i < cols.length; i += Math.max(1, Math.floor(cols.length / 400))) for (const v of cols[i]) all.push(v);
+  all.sort((a, b) => a - b);
+  const lo = all[Math.floor(all.length * .55)], hi = all[Math.floor(all.length * .997)];
+  for (let x = 0; x < w; x++) {
+    const ci = Math.min(cols.length - 1, Math.floor(x / w * cols.length)), col = cols[ci];
+    for (let y = 0; y < h; y++) {
+      const b = Math.min(SONO_BANDS - 1, Math.floor((1 - y / h) * SONO_BANDS));
+      const v = Math.pow(clamp((col[b] - lo) / (hi - lo)), 1.4), k = Math.round(255 - v * 238), o = (y * w + x) * 4;
+      im.data[o] = im.data[o + 1] = im.data[o + 2] = k; im.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(im, 0, 0);
+  return c.toDataURL('image/png');
+}
+function specimenSVG() {
+  const Wp = 792, Hp = 1224, M = 54, IW = Wp - M * 2, parts = [];
+  const T = (x, y, txt, size, opt = {}) => parts.push(`<text x="${x}" y="${y}" font-family="Inter, Helvetica, Arial, sans-serif" font-size="${size}" font-weight="${opt.w || 400}" fill="${opt.c || '#111'}"${opt.anchor ? ` text-anchor="${opt.anchor}"` : ''}${opt.ls ? ` letter-spacing="${opt.ls}"` : ''}>${esc(txt)}</text>`);
+  const rule = (y, c = '#111', w = .75) => parts.push(`<line x1="${M}" y1="${y}" x2="${Wp - M}" y2="${y}" stroke="${c}" stroke-width="${w}"/>`);
+  const title = trackName || 'Untitled recording', d = new Date();
+  // header
+  T(M, M + 8, 'SONG NEST · TYPE SPECIMEN', 7.5, { w: 600, ls: 1.6, c: '#555' });
+  T(M, M + 42, title, 28, { w: 600 });
+  T(M, M + 62, 'Recording: [recordist] · [xeno-canto XC number] · [place] · [date] · [licence]', 8.5, { c: '#777' });
+  T(Wp - M, M + 8, `${sticks.length} sticks from ${syllableCount} sounds`, 8.5, { anchor: 'end', c: '#555' });
+  T(Wp - M, M + 22, `Snap ${Math.round(snap * 100)}%`, 8.5, { anchor: 'end', c: '#555' });
+  rule(M + 76);
+  // the nest
+  const box = { x: M, y: M + 92, w: IW, h: 420 };
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const s of sticks) { const r = s.len / 2; x0 = Math.min(x0, s.x - r); x1 = Math.max(x1, s.x + r); y0 = Math.min(y0, s.y - r); y1 = Math.max(y1, s.y + r); }
+  const k = Math.min(box.w / (x1 - x0), box.h / (y1 - y0)), ox = box.x + (box.w - (x1 - x0) * k) / 2 - x0 * k, oy = box.y + (box.h - (y1 - y0) * k) / 2 - y0 * k;
+  for (const s of sticks) parts.push(svgTwig(ox + s.x * k, oy + s.y * k, s.a, s.len * k, s, k));
+  T(M, box.y + box.h + 18, 'The nest: one stick per gesture of song, laid down in the order it was sung.', 8, { c: '#777' });
+  // alphabet, each letter from the full nest
+  let y = box.y + box.h + 52;
+  T(M, y, 'ALPHABET', 7.5, { w: 600, ls: 1.6, c: '#555' });
+  T(M + 70, y, 'each letter found in the full nest', 8, { c: '#777' });
+  const SL = 30, cw = IW / 13;
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((ch, i) => {
+    const place = findLetter(ch), sp = { ...letterSegs(place, snap) };
+    const cx = M + cw * (i % 13) + cw / 2, cy = y + 42 + Math.floor(i / 13) * 92;
+    parts.push(svgLetter(sp, cx, cy, SL));
+    T(cx, cy + 36, `${ch}  ${place.found}/${place.of}`, 6.5, { anchor: 'middle', c: '#888' });
+  });
+  // sample text, written in order so the nest runs down
+  y += 42 + 92 + 76;
+  const typed = specimens.length ? specimens : null;
+  const word = (title.toUpperCase().replace(/[^A-Z ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 22)) || 'SONG NEST';
+  const sample = typed || writeFromNest(word);
+  T(M, y, 'SAMPLE', 7.5, { w: 600, ls: 1.6, c: '#555' });
+  T(M + 58, y, typed ? 'written while listening, each letter using up its sticks' : `“${word}”, written in order: each letter uses up its sticks`, 8, { c: '#777' });
+  const SS = 34, lw = SS * 1.55, sw = SS * .8; let cx = M + lw / 2, row = 0;
+  for (const sp of sample) {
+    if (sp.ch === ' ') { cx += sw; continue; }
+    if (cx > Wp - M - lw / 2) { cx = M + lw / 2; row++; if (row > 1) break; }
+    parts.push(svgLetter(sp, cx, y + 46 + row * 74, SS)); cx += lw;
+  }
+  // sonogram of the recording
+  y += 46 + 74 + 70;
+  const png = sonogramPNG(1400, 180);
+  if (png) {
+    T(M, y, 'SONOGRAM', 7.5, { w: 600, ls: 1.6, c: '#555' });
+    T(M + 72, y, `the whole recording, ${fmt(sonogram.dur)}, ${SONO_FMIN} Hz – ${SONO_FMAX / 1000} kHz`, 8, { c: '#777' });
+    parts.push(`<image x="${M}" y="${y + 10}" width="${IW}" height="90" preserveAspectRatio="none" href="${png}"/>`);
+    parts.push(`<rect x="${M}" y="${y + 10}" width="${IW}" height="90" fill="none" stroke="#111" stroke-width=".5"/>`);
+  }
+  // footer
+  rule(Hp - M - 14, '#111', .5);
+  T(M, Hp - M, 'Tools for Drawing · Project 1B · [names]', 8, { c: '#555' });
+  T(Wp - M, Hp - M, d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), 8, { anchor: 'end', c: '#555' });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="11in" height="17in" viewBox="0 0 ${Wp} ${Hp}">\n<title>Song Nest specimen — ${esc(title)}</title>\n<rect width="${Wp}" height="${Hp}" fill="#fff"/>\n${parts.join('\n')}\n</svg>`;
+}
+$('sheet').addEventListener('click', blurAfter(() => {
+  if (sticks.length < 4) return toast('Build a nest first: press Whole song, or play some birdsong.');
+  const name = (trackName || 'nest').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  download(new Blob([specimenSVG()], { type: 'image/svg+xml' }), `song-nest-specimen-${name}-${stamp()}.svg`);
 }));
 
 /* ============ LOOP ============ */
