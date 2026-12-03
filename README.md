@@ -48,3 +48,12 @@ Strokes the nest couldn't supply are drawn as dotted lines.
 - **Whole song** reads an entire recording at once (or 40 s of demo song if no file is loaded) and builds its full nest in about a second.
 - **Specimen sheet** saves a print-ready 11 × 17 in SVG: the nest, A–Z found in it, a sample line that uses the nest up, and the sonogram.
   Fill in the bracketed recording credit and names before printing (open the SVG in Illustrator, Inkscape or a browser).
+
+### Plate (multi-nest print)
+Build a nest (Whole song), press **Add to plate**, repeat for each recording, then open **Plate**:
+a 17 × 11 in landscape layout with the nests side by side at one shared scale, white strokes on black,
+each nest's letters found in place and picked out in red, an optional bird photo per nest (blurred, greyscale, fading into the black),
+and a caption with the bird's name, the letters, stroke counts, a recording credit placeholder and a small sonogram.
+Set each nest's letters and photo in the cards below the preview; **Letter snap** sets how far the red sticks straighten toward the letter.
+Save as SVG (for Illustrator / printing) or PNG. The plate lasts until the page is reloaded.
+Use photos you took or have the rights to, and credit them.

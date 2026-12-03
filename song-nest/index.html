@@ -28,6 +28,23 @@
   .ctl b { font: 600 12px 'Inter', Arial, sans-serif; color: var(--ink); width: 34px; text-align: right; }
   .end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
   @media (max-width: 760px) { .end { margin-left: 0; } .ctl input { width: 96px; } }
+  .plate { position: fixed; inset: 0; background: #0B0B0B; color: #F2F2F2; z-index: 10; display: flex; flex-direction: column;
+    --ink:#F2F2F2; --paper:#0B0B0B; --line:#333333; --mute:#8A8A8A; --accent:#F2F2F2; }
+  .plate[hidden] { display: none; }
+  .plate .seg > button:hover { background: rgba(255,255,255,.08); }
+  .plate .ctl input { accent-color: #F2F2F2; }
+  .ptop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; border-bottom: 1px solid #333; }
+  .ptitle { font: 600 15px 'Inter', Arial, sans-serif; } .pnote { font: 400 12px 'Inter', Arial, sans-serif; color: #8A8A8A; }
+  .pbody { flex: 1; overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; align-items: center; }
+  #pprev { width: 100%; max-width: 1400px; }
+  #pprev svg { width: 100%; height: auto; display: block; border: 1px solid #333; }
+  #plist { width: 100%; max-width: 1400px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .pcard { border: 1px solid #333; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; font: 400 12px 'Inter', Arial, sans-serif; }
+  .pcard input[type=text] { font: 500 13px 'Inter', Arial, sans-serif; background: #0B0B0B; color: #F2F2F2; border: 1px solid #333; border-radius: 6px; padding: 6px 8px; width: 100%; }
+  .pcard .row { display: flex; gap: 8px; align-items: center; }
+  .pcard .row span { color: #8A8A8A; min-width: 52px; }
+  .pcard button, .pcard label.pbtn { font: 600 12px 'Inter', Arial, sans-serif; background: transparent; color: #F2F2F2; border: 1px solid #555; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  .pcard label.pbtn input { display: none; }
   body.line { --ink:#F2F2F2; --paper:#0B0B0B; --paper2:#0B0B0B; --line:#333333; --mute:#8A8A8A; --accent:#F2F2F2; }
   body.line .seg > button:hover, body.line .seg > label:hover { background: rgba(255,255,255,.08); }
   body.line .seg > .primary:hover { background: #CCCCCC; color: #0B0B0B; }
@@ -56,11 +73,27 @@
       <button id="png" title="Save the extracted letters as a transparent PNG">Save PNG</button>
       <button id="sheet" title="Save a print-ready 11 × 17 in type specimen of this nest">Specimen sheet</button>
     </div>
+    <div class="seg">
+      <button id="addPlate" title="Keep this nest for the multi-nest plate">Add to plate</button>
+      <button id="openPlate" title="Lay out the nests you have added as a landscape print">Plate</button>
+    </div>
     <button id="clear" class="ghost" title="Remove the extracted letters (their sticks don’t come back)">Clear letters</button>
     <button id="empty" class="ghost" title="Throw the nest away and start from silence">Empty nest</button>
   </div>
 </div>
 <div id="stage"><canvas id="cv"></canvas><div class="toast" id="toast"></div></div>
+<div id="plate" class="plate" hidden>
+  <div class="ptop">
+    <b class="ptitle">Plate</b><span class="pnote">17 × 11 in, landscape</span>
+    <label class="ctl"><span>Letter snap</span><input type="range" id="psnap" min="0" max="1" step="0.01" value="0.3"><b id="psnapv">30%</b></label>
+    <label class="ctl"><span>Photo</span><input type="range" id="pphoto" min="0" max="1" step="0.01" value="0.4"><b id="pphotov">40%</b></label>
+    <div class="end">
+      <div class="seg"><button id="psvg">Save SVG</button><button id="ppng">Save PNG</button></div>
+      <button class="ghost" id="pclose">Close</button>
+    </div>
+  </div>
+  <div class="pbody"><div id="pprev"></div><div id="plist"></div></div>
+</div>
 
 <script>
 const TAU = Math.PI * 2;
@@ -821,9 +854,9 @@ $('png').addEventListener('click', blurAfter(() => {
 const SP = () => look === 'line' ? { bg: '#0B0B0B', ink: '#F2F2F2', sub: '#BBBBBB', mute: '#8A8A8A', mute2: '#777777' } : { bg: '#FFFFFF', ink: '#111111', sub: '#555555', mute: '#777777', mute2: '#888888' };
 /* ============ SPECIMEN SHEET (print-ready, 11 × 17 in) ============ */
 const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-function svgTwig(x, y, a, len, st, wk) {
+function svgTwig(x, y, a, len, st, wk, colOverride) {
   if (look === 'line') wk *= lineWk(st);
-  const poly = twigPoly(x, y, a, len, st, wk), col = stickFill(st, .82);
+  const poly = twigPoly(x, y, a, len, st, wk), col = colOverride || stickFill(st, .82);
   let out = '';
   for (const b of branchGeoms(x, y, a, len, st, wk)) { const bp = twigPoly(b.x, b.y, b.a, b.len, b.st, wk); out += `<path d="M${bp.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`; }
   out += `<path d="M${poly.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
@@ -936,6 +969,144 @@ $('sheet').addEventListener('click', blurAfter(() => {
   if (sticks.length < 4) return toast('Build a nest first: press Whole song, or play some birdsong.');
   const name = (trackName || 'nest').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   download(new Blob([specimenSVG()], { type: 'image/svg+xml' }), `song-nest-specimen-${name}-${stamp()}.svg`);
+}));
+
+
+/* ============ PLATE: several nests side by side, letters found in place and picked out in red ============ */
+const RED = '#FF3B2F';
+let plateNests = [], plateTimer = null;
+const cloneStick = s => ({ ...s, x: s.hx ?? s.x, y: s.hy ?? s.y, vx: 0, vy: 0, va: 0, born: 0, branches: (s.branches || []).map(b => ({ ...b, born: 0 })) });
+function defaultLetters(name) {
+  const words = (name || '').replace(/\(.*?\)/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return (words[words.length - 1] || 'NEST').slice(0, 8);
+}
+$('addPlate').addEventListener('click', blurAfter(() => {
+  if (sticks.length < 4) return toast('Build a nest first: press Whole song, or play some birdsong.');
+  plateNests.push({ name: trackName || 'Untitled', letters: defaultLetters(trackName), photo: null,
+    sticks: sticks.map(cloneStick), geom: { ...nest }, sono: sonogram ? { cols: sonogram.cols, dur: sonogram.dur } : null });
+  toast(`Added to the plate (${plateNests.length} nest${plateNests.length > 1 ? 's' : ''}). Build the next one, or open Plate.`);
+}));
+function withNest(pn, fn) {
+  const saveS = sticks, saveN = nest; sticks = pn.sticks.slice(); nest = pn.geom;
+  try { return fn(); } finally { sticks = saveS; nest = saveN; }
+}
+// find the letters in this nest, in order, each one using up its sticks; poses stay where they were found
+function findInNest(pn, k) {
+  return withNest(pn, () => {
+    const hits = [], used = new Set();
+    for (const ch of pn.letters.toUpperCase()) {
+      if (!STROKES[ch] || sticks.length < 2) continue;
+      const place = findLetter(ch); if (!place.found) continue;
+      const segs = [], missing = [];
+      for (const p of place.pairs) {
+        const q = pulled(p, k);
+        if (q) { segs.push(q); used.add(p.stick); } else missing.push(p);
+      }
+      hits.push({ ch, segs, missing, place });
+      const gone = new Set(place.pairs.map(p => p.stick).filter(Boolean));
+      sticks = sticks.filter(s => !gone.has(s));
+    }
+    return { hits, used };
+  });
+}
+function plateSVG(forExport) {
+  const Wp = 1224, Hp = 792, M = 48, n = Math.max(1, plateNests.length), gap = 22, parts = [], defs = [];
+  const k0 = +$('psnap').value, photoA = +$('pphoto').value;
+  const T = (x, y, txt, size, opt = {}) => parts.push(`<text x="${x}" y="${y}" font-family="Inter, Helvetica, Arial, sans-serif" font-size="${size}" font-weight="${opt.w || 400}" fill="${opt.c || '#F2F2F2'}"${opt.anchor ? ` text-anchor="${opt.anchor}"` : ''}${opt.ls ? ` letter-spacing="${opt.ls}"` : ''}>${esc(txt)}</text>`);
+  const saveLook = look; look = 'line';
+  try {
+    T(M, M, 'SONG NEST', 8, { w: 600, ls: 2, c: '#BBBBBB' });
+    T(Wp - M, M, `${plateNests.length} nest${plateNests.length === 1 ? '' : 's'} · letters found in place · snap ${Math.round(k0 * 100)}%`, 8, { anchor: 'end', c: '#8A8A8A' });
+    const cw = (Wp - 2 * M - (n - 1) * gap) / n, avail = Hp - (M + 26) - M - 96;
+    const nh = Math.min(avail, cw * .95), top = M + 26 + (avail - nh) / 2;
+    // one shared scale, so the nests can be compared by size and density
+    const boxes = plateNests.map(pn => {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const s of pn.sticks) { const r = s.len / 2; x0 = Math.min(x0, s.x - r); x1 = Math.max(x1, s.x + r); y0 = Math.min(y0, s.y - r); y1 = Math.max(y1, s.y + r); }
+      return { x0, y0, x1, y1 };
+    });
+    const kS = Math.min(...boxes.map(b => Math.min((cw - 16) / (b.x1 - b.x0), (nh - 16) / (b.y1 - b.y0))));
+    defs.push(`<filter id="soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="14"/><feColorMatrix type="saturate" values="0"/></filter>`);
+    defs.push(`<radialGradient id="fade"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>`);
+    plateNests.forEach((pn, i) => {
+      const cx0 = M + i * (cw + gap), b = boxes[i];
+      // the photo dissolves into the black at its edges, so there is no hard frame
+      defs.push(`<mask id="m${i}" maskUnits="userSpaceOnUse" x="${cx0}" y="${top}" width="${cw}" height="${nh}"><rect x="${cx0}" y="${top}" width="${cw}" height="${nh}" fill="url(#fade)"/></mask>`);
+      if (pn.photo && photoA > 0) parts.push(`<g mask="url(#m${i})"><image x="${cx0 - 30}" y="${top - 30}" width="${cw + 60}" height="${nh + 60}" preserveAspectRatio="xMidYMid slice" href="${pn.photo}" filter="url(#soft)" opacity="${photoA}"/></g>`);
+      const ox = cx0 + cw / 2 - (b.x0 + b.x1) / 2 * kS, oy = top + nh / 2 - (b.y0 + b.y1) / 2 * kS;
+      const { hits, used } = findInNest(pn, k0);
+      for (const s of pn.sticks) if (!used.has(s)) parts.push(svgTwig(ox + s.x * kS, oy + s.y * kS, s.a, s.len * kS, s, kS));
+      for (const h of hits) {
+        for (const m of h.missing) {
+          const dx = Math.cos(m.ta) * m.tl / 2, dy = Math.sin(m.ta) * m.tl / 2;
+          parts.push(`<line x1="${(ox + (m.mx - dx) * kS).toFixed(1)}" y1="${(oy + (m.my - dy) * kS).toFixed(1)}" x2="${(ox + (m.mx + dx) * kS).toFixed(1)}" y2="${(oy + (m.my + dy) * kS).toFixed(1)}" stroke="${RED}" stroke-width=".6" stroke-dasharray="1.5 2.5" opacity=".7"/>`);
+        }
+        for (const q of h.segs) parts.push(svgTwig(ox + q.x * kS, oy + q.y * kS, q.a, q.len * kS, q.st, kS * 1.15, RED));
+      }
+      // captions
+      const cy = top + nh + 22;
+      T(cx0, cy, pn.name, 11, { w: 600 });
+      T(cx0, cy + 16, hits.map(h => h.ch).join(' ') || '—', 9, { w: 600, ls: 2, c: RED });
+      const found = hits.reduce((a, h) => a + h.segs.length, 0), of = hits.reduce((a, h) => a + h.segs.length + h.missing.length, 0);
+      T(cx0, cy + 30, `${pn.sticks.length} sticks · ${found}/${of} strokes found`, 7.5, { c: '#8A8A8A' });
+      T(cx0, cy + 42, 'Recording: [recordist] · [XC number] · [licence]', 7, { c: '#666666' });
+      if (pn.sono && pn.sono.cols.length) {
+        const png = (() => { const save = sonogram; sonogram = pn.sono; try { return sonogramPNG(600, 60); } finally { sonogram = save; } })();
+        if (png) parts.push(`<image x="${cx0}" y="${cy + 52}" width="${cw}" height="22" preserveAspectRatio="none" href="${png}" opacity=".8"/>`);
+      }
+    });
+    if (!plateNests.length) T(Wp / 2, Hp / 2, 'No nests yet. Build one (Whole song), then press Add to plate.', 12, { anchor: 'middle', c: '#8A8A8A' });
+    parts.push(`<line x1="${M}" y1="${Hp - M + 8}" x2="${Wp - M}" y2="${Hp - M + 8}" stroke="#444" stroke-width=".5"/>`);
+    T(M, Hp - M + 22, 'Tools for Drawing · Project 1B · [names]', 7.5, { c: '#8A8A8A' });
+  } finally { look = saveLook; }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="17in" height="11in" viewBox="0 0 ${Wp} ${Hp}">\n<title>Song Nest plate</title>\n<defs>${defs.join('')}</defs>\n<rect width="${Wp}" height="${Hp}" fill="#0B0B0B"/>\n${parts.join('\n')}\n</svg>`;
+}
+function renderPlate() { $('pprev').innerHTML = plateSVG(false); }
+function queuePlate() { clearTimeout(plateTimer); plateTimer = setTimeout(renderPlate, 120); }
+function plateList() {
+  const box = $('plist'); box.innerHTML = '';
+  plateNests.forEach((pn, i) => {
+    const card = document.createElement('div'); card.className = 'pcard';
+    card.innerHTML = `<div class="row"><span>Bird</span><input type="text" class="pname"></div>
+      <div class="row"><span>Letters</span><input type="text" class="pletters" maxlength="16"></div>
+      <div class="row"><label class="pbtn">${pn.photo ? 'Replace photo' : 'Add photo'}<input type="file" accept="image/*"></label>
+      ${pn.photo ? '<button class="pnophoto">Remove photo</button>' : ''}<button class="premove">Remove nest</button></div>`;
+    card.querySelector('.pname').value = pn.name; card.querySelector('.pletters').value = pn.letters;
+    card.querySelector('.pname').addEventListener('input', e => { pn.name = e.target.value; queuePlate(); });
+    card.querySelector('.pletters').addEventListener('input', e => { pn.letters = e.target.value.toUpperCase(); queuePlate(); });
+    card.querySelector('input[type=file]').addEventListener('change', e => {
+      const f = e.target.files[0]; if (!f) return;
+      const img = new Image(); img.onload = () => {                     // shrink before embedding; it will be blurred anyway
+        const sc = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        pn.photo = c.toDataURL('image/jpeg', .85); URL.revokeObjectURL(img.src); plateList(); renderPlate();
+      };
+      img.src = URL.createObjectURL(f);
+    });
+    const np = card.querySelector('.pnophoto'); if (np) np.addEventListener('click', () => { pn.photo = null; plateList(); renderPlate(); });
+    card.querySelector('.premove').addEventListener('click', () => { plateNests.splice(i, 1); plateList(); renderPlate(); });
+    box.appendChild(card);
+  });
+}
+$('openPlate').addEventListener('click', blurAfter(() => { $('plate').hidden = false; plateList(); renderPlate(); }));
+$('pclose').addEventListener('click', () => { $('plate').hidden = true; });
+$('psnap').addEventListener('input', e => { $('psnapv').textContent = Math.round(e.target.value * 100) + '%'; queuePlate(); });
+$('pphoto').addEventListener('input', e => { $('pphotov').textContent = Math.round(e.target.value * 100) + '%'; queuePlate(); });
+$('psvg').addEventListener('click', blurAfter(() => {
+  if (!plateNests.length) return toast('Add a nest to the plate first.');
+  download(new Blob([plateSVG(true)], { type: 'image/svg+xml' }), `song-nest-plate-${stamp()}.svg`);
+}));
+$('ppng').addEventListener('click', blurAfter(() => {
+  if (!plateNests.length) return toast('Add a nest to the plate first.');
+  const url = URL.createObjectURL(new Blob([plateSVG(true)], { type: 'image/svg+xml' })), img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = 1224 * 3; c.height = 792 * 3;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    c.toBlob(b => download(b, `song-nest-plate-${stamp()}.png`), 'image/png');
+  };
+  img.onerror = () => toast('Couldn’t make the PNG here; use Save SVG.');
+  img.src = url;
 }));
 
 /* ============ LOOP ============ */
