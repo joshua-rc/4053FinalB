@@ -62,5 +62,6 @@ Use photos you took or have the rights to, and credit them.
 The page shows only the nest and the letter row: no toolbar, no labels. Snap is fixed at 20%.
 - Click the page to play or pause (the demo birdsong if no recording is loaded).
 - Drag an audio file onto the page to play it.
+- Press 1 to fill the nest with the whole song at once (the loaded recording, or 40 s of demo birdsong).
 - Type A–Z to pull letters out of the nest; Backspace removes one, Space adds a gap.
 - Press ` (backtick, top-left of the keyboard) to show or hide the toolbar for Whole song, the Twig/Line look, exports and the plate.
