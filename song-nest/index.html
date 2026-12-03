@@ -451,6 +451,7 @@ function shootLine(cx, cy, a, len, st) {
 }
 function drawTwig(g, cx, cy, a, len, st, o = {}) {
   const wk = o.wk || 1, alpha = o.alpha == null ? 1 : o.alpha, dark = o.dark || 1, lift = o.lift || 0;
+  for (const b of branchGeoms(cx, cy, a, len, st, wk)) { g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, twigPoly(b.x, b.y, b.a, b.len, b.st, wk)); }
   const poly = twigPoly(cx, cy, a, len, st, wk);
   g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, poly);
   if (!o.noHighlight && st.w * wk > 2) {
@@ -459,10 +460,6 @@ function drawTwig(g, cx, cy, a, len, st, o = {}) {
   }
   const sh = shootLine(cx, cy, a, len, st);
   if (sh) { g.strokeStyle = rgb(st.c, dark, alpha); g.lineWidth = Math.max(.8, st.w * wk * .45); g.lineCap = 'round'; g.beginPath(); g.moveTo(sh[0], sh[1]); g.lineTo(sh[2], sh[3]); g.stroke(); }
-  for (const b of branchGeoms(cx, cy, a, len, st, wk)) {
-    g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, twigPoly(b.x, b.y, b.a, b.len, b.st, wk));
-    g.fillStyle = rgb(st.c, dark * .72, alpha); g.beginPath(); g.ellipse(b.knot.x, b.knot.y, b.knot.rx, b.knot.ry, b.knot.a, 0, TAU); g.fill();
-  }
 }
 
 
@@ -515,7 +512,7 @@ function branchGeoms(cx, cy, a, len, st, wk) {
     if (bl < .5) continue;
     out.push({ x: bx + Math.cos(ba) * bl / 2, y: by + Math.sin(ba) * bl / 2, a: ba, len: bl,
       st: { w: st.w * br.wf, c: st.c, bend: br.bend || 0, taper: .3, flip: 1, shoot: 0 },
-      knot: { x: bx, y: by, a, rx: Math.max(1.2, st.w * wk * .62) * grow, ry: Math.max(1, st.w * wk * .48) * grow } });
+    });
   }
   return out;
 }
@@ -762,14 +759,11 @@ $('png').addEventListener('click', blurAfter(() => {
 const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function svgTwig(x, y, a, len, st, wk) {
   const poly = twigPoly(x, y, a, len, st, wk), col = rgb(st.c, .82);
-  let out = `<path d="M${poly.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
+  let out = '';
+  for (const b of branchGeoms(x, y, a, len, st, wk)) { const bp = twigPoly(b.x, b.y, b.a, b.len, b.st, wk); out += `<path d="M${bp.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`; }
+  out += `<path d="M${poly.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
   const sh = shootLine(x, y, a, len, st);
   if (sh) out += `<line x1="${sh[0].toFixed(2)}" y1="${sh[1].toFixed(2)}" x2="${sh[2].toFixed(2)}" y2="${sh[3].toFixed(2)}" stroke="${col}" stroke-width="${Math.max(.3, st.w * wk * .45).toFixed(2)}" stroke-linecap="round"/>`;
-  for (const b of branchGeoms(x, y, a, len, st, wk)) {
-    const bp = twigPoly(b.x, b.y, b.a, b.len, b.st, wk);
-    out += `<path d="M${bp.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
-    out += `<ellipse cx="${b.knot.x.toFixed(2)}" cy="${b.knot.y.toFixed(2)}" rx="${b.knot.rx.toFixed(2)}" ry="${b.knot.ry.toFixed(2)}" transform="rotate(${(b.knot.a * 180 / Math.PI).toFixed(1)} ${b.knot.x.toFixed(2)} ${b.knot.y.toFixed(2)})" fill="${rgb(st.c, .82 * .72)}"/>`;
-  }
   return out;
 }
 function svgLetter(sp, cx, cy, S) {
