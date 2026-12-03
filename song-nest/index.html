@@ -373,7 +373,7 @@ const PAL = () => look === 'line'
   ? { bg: '#0B0B0B', ink: '#F2F2F2', mute: '#8A8A8A', guide: 'rgba(255,255,255,.10)', outline: 'rgba(255,255,255,.28)', ghost: '242,242,242' }
   : { bg: '#FFFFFF', ink: '#111111', mute: '#777777', guide: 'rgba(0,0,0,.08)', outline: 'rgba(0,0,0,.25)', ghost: '17,17,17' };
 const LINE_W = .75;                                       // overall stroke weight in Line mode
-const lineWk = st => LINE_W * (.6 + clamp((st.w - 1.6) / 4));   // st.w runs 1.6 (quiet) … 5.6 (loud): about 0.7 px … 7 px
+const lineWk = st => LINE_W * (.6 + clamp((st.w - 1.6) / 4) * .47);   // st.w runs 1.6 (quiet) … 5.6 (loud): about 0.7 px … 4.5 px
 const stickFill = (st, k = 1, a = 1) => look === 'line' ? `rgba(242,242,242,${a})` : rgb(st.c, k, a);
 function setLook(l) {
   look = l; document.body.classList.toggle('line', l === 'line');
