@@ -459,13 +459,17 @@ function drawTwig(g, cx, cy, a, len, st, o = {}) {
   }
   const sh = shootLine(cx, cy, a, len, st);
   if (sh) { g.strokeStyle = rgb(st.c, dark, alpha); g.lineWidth = Math.max(.8, st.w * wk * .45); g.lineCap = 'round'; g.beginPath(); g.moveTo(sh[0], sh[1]); g.lineTo(sh[2], sh[3]); g.stroke(); }
-  for (const b of branchGeoms(cx, cy, a, len, st, wk)) { g.fillStyle = rgb(b.st.c, dark, alpha); fillPoly(g, twigPoly(b.x, b.y, b.a, b.len, b.st, wk)); }
+  for (const b of branchGeoms(cx, cy, a, len, st, wk)) {
+    g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, twigPoly(b.x, b.y, b.a, b.len, b.st, wk));
+    g.fillStyle = rgb(st.c, dark * .72, alpha); g.beginPath(); g.ellipse(b.knot.x, b.knot.y, b.knot.rx, b.knot.ry, b.knot.a, 0, TAU); g.fill();
+  }
 }
 
 
 /* ============ BRANCHES ============
    A very short stick that lands beside a long one, with no other short sticks around it, grows from the long one as a side branch.
-   Short sticks that land among other short sticks stay loose, so bundles of twigs still form. */
+   Short sticks that land among other short sticks stay loose, so bundles of twigs still form.
+   Only the later, short stick grafts: a long stick that arrives later never absorbs what is already there. */
 const SHORT = .6, LONG = 1.0;                              // in letter units (nest.S)
 function distToStick(px, py, b) {
   const ux = Math.cos(b.a), uy = Math.sin(b.a), dx = px - b.x, dy = py - b.y;
@@ -502,15 +506,6 @@ function graftOrPlace(st) {
     if (h) { graftOnto(st, h.b, h.hit); return; }
   }
   sticks.push(st);
-  // a new long stick can also pick up lone short sticks already lying beside it
-  if (st.len >= nest.S * LONG) {
-    for (const o of sticks.slice()) {
-      if (st.branches.length >= 3) break;
-      if (o === st || o.len >= nest.S * SHORT || o.len * 2 > st.len || (o.branches && o.branches.length) || inBundle(o, st)) continue;
-      const hit = distToStick(o.x, o.y, st);
-      if (hit.d < nest.S * .45) { graftOnto(o, st, hit); sticks.splice(sticks.indexOf(o), 1); }
-    }
-  }
 }
 function branchGeoms(cx, cy, a, len, st, wk) {
   const out = [];
@@ -519,7 +514,8 @@ function branchGeoms(cx, cy, a, len, st, wk) {
     const bx = cx + Math.cos(a) * br.u * len, by = cy + Math.sin(a) * br.u * len, ba = a + br.da, bl = br.f * len * grow;
     if (bl < .5) continue;
     out.push({ x: bx + Math.cos(ba) * bl / 2, y: by + Math.sin(ba) * bl / 2, a: ba, len: bl,
-      st: { w: st.w * br.wf, c: br.c || st.c, bend: br.bend || 0, taper: .3, flip: 1, shoot: 0 } });
+      st: { w: st.w * br.wf, c: st.c, bend: br.bend || 0, taper: .3, flip: 1, shoot: 0 },
+      knot: { x: bx, y: by, a, rx: Math.max(1.2, st.w * wk * .62) * grow, ry: Math.max(1, st.w * wk * .48) * grow } });
   }
   return out;
 }
@@ -769,7 +765,11 @@ function svgTwig(x, y, a, len, st, wk) {
   let out = `<path d="M${poly.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
   const sh = shootLine(x, y, a, len, st);
   if (sh) out += `<line x1="${sh[0].toFixed(2)}" y1="${sh[1].toFixed(2)}" x2="${sh[2].toFixed(2)}" y2="${sh[3].toFixed(2)}" stroke="${col}" stroke-width="${Math.max(.3, st.w * wk * .45).toFixed(2)}" stroke-linecap="round"/>`;
-  for (const b of branchGeoms(x, y, a, len, st, wk)) { const bp = twigPoly(b.x, b.y, b.a, b.len, b.st, wk); out += `<path d="M${bp.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${rgb(b.st.c, .82)}"/>`; }
+  for (const b of branchGeoms(x, y, a, len, st, wk)) {
+    const bp = twigPoly(b.x, b.y, b.a, b.len, b.st, wk);
+    out += `<path d="M${bp.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
+    out += `<ellipse cx="${b.knot.x.toFixed(2)}" cy="${b.knot.y.toFixed(2)}" rx="${b.knot.rx.toFixed(2)}" ry="${b.knot.ry.toFixed(2)}" transform="rotate(${(b.knot.a * 180 / Math.PI).toFixed(1)} ${b.knot.x.toFixed(2)} ${b.knot.y.toFixed(2)})" fill="${rgb(st.c, .82 * .72)}"/>`;
+  }
   return out;
 }
 function svgLetter(sp, cx, cy, S) {
