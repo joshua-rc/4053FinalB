@@ -10,24 +10,28 @@
   :root { --ink:#111111; --paper:#FFFFFF; --paper2:#FFFFFF; --line:#DDDDDD; --mute:#777777; --accent:#111111; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: 'Inter', Arial, sans-serif; overflow: hidden; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--paper2); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--paper2); }
   .seg { display: inline-flex; border: 1px solid var(--ink); border-radius: 8px; overflow: hidden; }
-  .seg > button, .seg > label { font: 600 12px 'Inter', Arial, sans-serif; height: 32px; padding: 0 15px; display: inline-flex; align-items: center; gap: 8px;
+  .seg > button, .seg > label { font: 600 12px 'Inter', Arial, sans-serif; height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px;
     background: transparent; color: var(--ink); border: none; border-left: 1px solid var(--ink); cursor: pointer; white-space: nowrap; }
   .seg > :first-child { border-left: none; }
   .seg > button:hover, .seg > label:hover { background: rgba(0,0,0,.06); color: var(--ink); }
-  .seg > .primary { background: var(--ink); color: var(--paper); min-width: 92px; justify-content: center; }
+  .seg > .primary { background: var(--ink); color: var(--paper); min-width: 84px; justify-content: center; }
   .seg > .primary:hover { background: #333333; color: var(--paper); }
   .seg > .on, .seg > .on:hover { background: var(--accent); color: var(--paper); }
   .seg input[type=file] { display: none; }
-  .ghost { font: 600 12px 'Inter', Arial, sans-serif; height: 34px; padding: 0 15px; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .ghost { font: 600 12px 'Inter', Arial, sans-serif; height: 34px; padding: 0 12px; background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
   .ghost:hover { color: var(--ink); border-color: var(--ink); }
   .ctl { display: flex; align-items: center; gap: 10px; height: 34px; }
   .ctl span { min-width: 40px; font: 400 10px 'Inter', Arial, sans-serif; letter-spacing: 1.5px; text-transform: uppercase; color: var(--mute); }
-  .ctl input { accent-color: var(--accent); width: 120px; margin: 0; }
+  .ctl input { accent-color: var(--accent); width: 100px; margin: 0; }
   .ctl b { font: 600 12px 'Inter', Arial, sans-serif; color: var(--ink); width: 34px; text-align: right; }
   .end { margin-left: auto; display: flex; gap: 10px; align-items: center; }
   @media (max-width: 760px) { .end { margin-left: 0; } .ctl input { width: 96px; } }
+  body.line { --ink:#F2F2F2; --paper:#0B0B0B; --paper2:#0B0B0B; --line:#333333; --mute:#8A8A8A; --accent:#F2F2F2; }
+  body.line .seg > button:hover, body.line .seg > label:hover { background: rgba(255,255,255,.08); }
+  body.line .seg > .primary:hover { background: #CCCCCC; color: #0B0B0B; }
+  body.line .ctl input { accent-color: #F2F2F2; }
   #stage { position: absolute; left: 0; right: 0; bottom: 0; }
   canvas { display: block; width: 100%; height: 100%; }
   .toast { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: var(--ink); color: var(--paper); font: 600 12px 'Inter', Arial, sans-serif; padding: 9px 14px; border-radius: 8px; display: none; max-width: calc(100% - 32px); text-align: center; }
@@ -42,6 +46,10 @@
     <button id="whole" title="Read the whole recording at once and build its full nest (uses the demo song if no file is loaded)">Whole song</button>
   </div>
   <label class="ctl"><span>Snap</span><input type="range" id="snap" min="0" max="1" step="0.01" value="0.55"><b id="snapv">55%</b></label>
+  <div class="seg" title="How the sticks are drawn">
+    <button id="lookTwig">Twig</button>
+    <button id="lookLine">Line</button>
+  </div>
   <div class="end">
     <div class="seg">
       <button id="svg" title="Save the extracted letters as a vector file">Save SVG</button>
@@ -357,6 +365,24 @@ async function buildWholeSongInner() {
 }
 $('whole').addEventListener('click', blurAfter(buildWholeSong));
 
+
+/* ============ LOOK: Twig (bark-coloured sticks on white) or Line (white strokes on black) ============ */
+let look = 'twig';
+try { if (localStorage.getItem('songNestLook') === 'line') look = 'line'; } catch (e) {}
+const PAL = () => look === 'line'
+  ? { bg: '#0B0B0B', ink: '#F2F2F2', mute: '#8A8A8A', guide: 'rgba(255,255,255,.10)', outline: 'rgba(255,255,255,.28)', ghost: '242,242,242' }
+  : { bg: '#FFFFFF', ink: '#111111', mute: '#777777', guide: 'rgba(0,0,0,.08)', outline: 'rgba(0,0,0,.25)', ghost: '17,17,17' };
+const LINE_W = 1.3;                                       // strokes run a little heavier in Line mode
+const lineWk = st => LINE_W * (.5 + clamp((st.w - 1.6) / 4) * 1.15);   // st.w runs 1.6 (quiet) … 5.6 (loud)
+const stickFill = (st, k = 1, a = 1) => look === 'line' ? `rgba(242,242,242,${a})` : rgb(st.c, k, a);
+function setLook(l) {
+  look = l; document.body.classList.toggle('line', l === 'line');
+  $('lookTwig').classList.toggle('on', l === 'twig'); $('lookLine').classList.toggle('on', l === 'line');
+  try { localStorage.setItem('songNestLook', l); } catch (e) {}
+}
+$('lookTwig').addEventListener('click', blurAfter(() => setLook('twig')));
+$('lookLine').addEventListener('click', blurAfter(() => setLook('line')));
+
 /* ============ THE NEST ============ */
 const cv = $('cv'), ctx = cv.getContext('2d');
 let W = 0, H = 0, dpr = 1, nest = { cx: 0, cy: 0, rx: 0, ry: 0, S: 60, specH: 200 };
@@ -450,16 +476,16 @@ function shootLine(cx, cy, a, len, st) {
   return [bx, by, bx + Math.cos(ba) * len * .2, by + Math.sin(ba) * len * .2];
 }
 function drawTwig(g, cx, cy, a, len, st, o = {}) {
-  const wk = o.wk || 1, alpha = o.alpha == null ? 1 : o.alpha, dark = o.dark || 1, lift = o.lift || 0;
-  for (const b of branchGeoms(cx, cy, a, len, st, wk)) { g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, twigPoly(b.x, b.y, b.a, b.len, b.st, wk)); }
+  const wk = (o.wk || 1) * (look === 'line' ? lineWk(st) : 1), alpha = o.alpha == null ? 1 : o.alpha, dark = o.dark || 1, lift = o.lift || 0;
+  for (const b of branchGeoms(cx, cy, a, len, st, wk)) { g.fillStyle = stickFill(st, dark, alpha); fillPoly(g, twigPoly(b.x, b.y, b.a, b.len, b.st, wk)); }
   const poly = twigPoly(cx, cy, a, len, st, wk);
-  g.fillStyle = rgb(st.c, dark, alpha); fillPoly(g, poly);
-  if (!o.noHighlight && st.w * wk > 2) {
+  g.fillStyle = stickFill(st, dark, alpha); fillPoly(g, poly);
+  if (look !== 'line' && !o.noHighlight && st.w * wk > 2) {
     g.strokeStyle = rgb(st.c, 1.35 * dark, .45 * alpha); g.lineWidth = Math.max(.6, st.w * wk * .22); g.lineCap = 'round';
     const n = poly.length / 2; g.beginPath(); g.moveTo(poly[1][0], poly[1][1]); for (let i = 2; i < n - 1; i++) g.lineTo(poly[i][0], poly[i][1]); g.stroke();
   }
   const sh = shootLine(cx, cy, a, len, st);
-  if (sh) { g.strokeStyle = rgb(st.c, dark, alpha); g.lineWidth = Math.max(.8, st.w * wk * .45); g.lineCap = 'round'; g.beginPath(); g.moveTo(sh[0], sh[1]); g.lineTo(sh[2], sh[3]); g.stroke(); }
+  if (sh) { g.strokeStyle = stickFill(st, dark, alpha); g.lineWidth = Math.max(.8, st.w * wk * .45); g.lineCap = 'round'; g.beginPath(); g.moveTo(sh[0], sh[1]); g.lineTo(sh[2], sh[3]); g.stroke(); }
 }
 
 
@@ -648,7 +674,7 @@ function slotOf(index, total, P) {
 function drawLetter(g, sp, cx, cy, S, rot, opts = {}) {
   const c = Math.cos(rot), s = Math.sin(rot);
   if (sp.missing && sp.missing.length && !opts.noGhost) {
-    g.setLineDash([2, 4]); g.strokeStyle = 'rgba(17,17,17,.6)'; g.lineWidth = 1.2; g.lineCap = 'round';
+    g.setLineDash([2, 4]); g.strokeStyle = `rgba(${PAL().ghost},.6)`; g.lineWidth = 1.2; g.lineCap = 'round';
     for (const m of sp.missing) {
       const dx = Math.cos(m.ang) * m.len / 2, dy = Math.sin(m.ang) * m.len / 2;
       const p = (x, y) => [cx + (x * c - y * s) * S, cy + (x * s + y * c) * S];
@@ -667,13 +693,13 @@ function drawLetter(g, sp, cx, cy, S, rot, opts = {}) {
 const T_FADE = 220, T_MOVE0 = 120, T_STAG = 70, T_MOVE = 520, T_HOLD = 1350, T_FLY = 480;
 function draw(now) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = PAL().bg; ctx.fillRect(0, 0, W, H);
   if (grainPat) { ctx.fillStyle = grainPat; ctx.fillRect(0, 0, W, H); }
   const gr = ctx.createRadialGradient(nest.cx, nest.cy + nest.ry * .15, nest.ry * .2, nest.cx, nest.cy + nest.ry * .15, nest.rx * 1.05);
   gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(120,85,45,0)');
   ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(nest.cx, nest.cy + nest.ry * .15, nest.rx * 1.05, nest.ry * 1.05, 0, 0, TAU); ctx.fill();
   if (!sticks.length && !extracting) {
-    ctx.setLineDash([4, 7]); ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 7]); ctx.strokeStyle = PAL().outline; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.ellipse(nest.cx, nest.cy, nest.rx, nest.ry, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
   }
   const E = extracting, et = E ? now - E.t0 : 0;
@@ -692,7 +718,7 @@ function draw(now) {
       const g = clamp((et - i * T_STAG) / 260) * (et > T_HOLD ? 1 - clamp((et - T_HOLD) / 200) : 1);
       if (g <= 0) return;
       const dx = Math.cos(p.ta) * p.tl / 2 * g, dy = Math.sin(p.ta) * p.tl / 2 * g;
-      ctx.strokeStyle = p.stick ? `rgba(17,17,17,${.5 * g})` : `rgba(17,17,17,${.9 * g})`;
+      ctx.strokeStyle = p.stick ? `rgba(${PAL().ghost},${.5 * g})` : `rgba(${PAL().ghost},${.9 * g})`;
       ctx.lineWidth = p.stick ? 1.4 : 2;
       ctx.beginPath(); ctx.moveTo(p.mx - dx, p.my - dy); ctx.lineTo(p.mx + dx, p.my + dy); ctx.stroke();
     });
@@ -702,7 +728,7 @@ function draw(now) {
         const m = ease(clamp((et - T_MOVE0 - i * T_STAG) / T_MOVE)), q = pulled(p, m * E.k); if (!q) return;
         drawTwig(ctx, q.x, q.y, q.a, q.len, q.st, { wk: 1.15, dark: lerp(1, .82, m), lift: Math.sin(m * Math.PI) * .9 + m * .3 });
       });
-      ctx.globalAlpha = clamp((et - 350) / 300); ctx.fillStyle = '#111111'; ctx.font = "600 15px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center';
+      ctx.globalAlpha = clamp((et - 350) / 300); ctx.fillStyle = PAL().ink; ctx.font = "600 15px 'Inter', Arial, sans-serif"; ctx.textAlign = 'center';
       const msg = pl.found === pl.of ? `${E.ch} — all ${pl.of} strokes found` : `${E.ch} — ${pl.found} of ${pl.of} strokes found`;
       ctx.fillText(msg, pl.px, pl.py - pl.S * 1.1); ctx.globalAlpha = 1;
     } else {
@@ -716,22 +742,22 @@ function draw(now) {
 }
 function drawPlate(P, flying) {
   const top = P.top;
-  ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, top, W, H - top);
+  ctx.fillStyle = PAL().bg; ctx.fillRect(0, top, W, H - top);
   if (grainPat) { ctx.fillStyle = grainPat; ctx.fillRect(0, top, W, H - top); }
-  ctx.fillStyle = '#111111'; ctx.fillRect(0, top, W, 1);
-  ctx.textAlign = 'left'; ctx.fillStyle = '#111111'; ctx.font = "600 15px 'Inter', Arial, sans-serif";
+  ctx.fillStyle = PAL().ink; ctx.fillRect(0, top, W, 1);
+  ctx.textAlign = 'left'; ctx.fillStyle = PAL().ink; ctx.font = "600 15px 'Inter', Arial, sans-serif";
   ctx.fillText('Letters built from ' + (trackName || '— no song yet'), 24, top + 27);
   const n = specimens.filter(s => s.ch !== ' ').length;
-  ctx.textAlign = 'right'; ctx.fillStyle = '#777777'; ctx.font = "500 10px 'Inter', Arial, sans-serif";
+  ctx.textAlign = 'right'; ctx.fillStyle = PAL().mute; ctx.font = "500 10px 'Inter', Arial, sans-serif";
   ctx.fillText(n + (n === 1 ? ' LETTER' : ' LETTERS'), W - 24, top + 26);
-  ctx.fillStyle = 'rgba(0,0,0,.08)';
+  ctx.fillStyle = PAL().guide;
   for (let r = 0; r < P.rows; r++) ctx.fillRect(24, top + 42 + r * P.rowH + P.cell * 1.18, W - 48, 1);
   let num = 0;
   specimens.forEach((sp, idx) => {
     if (sp.ch !== ' ') num++;
     const slot = slotOf(idx, specimens.length + (flying ? 1 : 0), P); if (!slot || sp.ch === ' ') return;
     drawLetter(ctx, sp, slot.cx, slot.cy, slot.S, 0, {});
-    ctx.textAlign = 'center'; ctx.fillStyle = '#777777'; ctx.font = "400 9px 'Inter', Arial, sans-serif";
+    ctx.textAlign = 'center'; ctx.fillStyle = PAL().mute; ctx.font = "400 9px 'Inter', Arial, sans-serif";
     ctx.fillText('No.' + String(num).padStart(2, '0') + '  ' + sp.found + '/' + sp.of, slot.cx, slot.y0 + P.cell * 1.34);
     ctx.fillText('snap ' + Math.round(sp.snap * 100) + '%', slot.cx, slot.y0 + P.cell * 1.34 + 11);
   });
@@ -739,19 +765,19 @@ function drawPlate(P, flying) {
 function drawHud() {
   const x = 22, y = 16;
   ctx.textAlign = 'left'; ctx.font = "500 10px 'Inter', Arial, sans-serif";
-  ctx.fillStyle = '#777777'; ctx.fillText('LISTENING', x, y + 8);
+  ctx.fillStyle = PAL().mute; ctx.fillText('LISTENING', x, y + 8);
   ctx.fillStyle = '#ddd3c3'; ctx.fillRect(x, y + 13, 130, 3);
-  ctx.fillStyle = '#111111'; ctx.fillRect(x, y + 13, 130 * clamp(level), 3);
+  ctx.fillStyle = PAL().ink; ctx.fillRect(x, y + 13, 130 * clamp(level), 3);
   if (syl) { ctx.beginPath(); ctx.arc(x + 140, y + 14, 4, 0, TAU); ctx.fill(); }
-  ctx.font = "600 22px 'Inter', Arial, sans-serif"; ctx.fillStyle = '#111111'; ctx.fillText(String(sticks.length), x, y + 52);
+  ctx.font = "600 22px 'Inter', Arial, sans-serif"; ctx.fillStyle = PAL().ink; ctx.fillText(String(sticks.length), x, y + 52);
   const nw = ctx.measureText(String(sticks.length)).width;
-  ctx.font = "400 11px 'Inter', Arial, sans-serif"; ctx.fillStyle = '#777777';
+  ctx.font = "400 11px 'Inter', Arial, sans-serif"; ctx.fillStyle = PAL().mute;
   ctx.fillText('sticks in the nest', x + nw + 6, y + 51);
   ctx.fillText(`${syllableCount} syllables heard · ${usedCount} sticks used`, x, y + 70);
   ctx.textAlign = 'right';
   ctx.fillText((trackName ? trackName + '  ·  ' : '') + fmt(nowTime()), W - 22, 24);
   ctx.fillText('length = duration · angle = pitch slide · width = loudness · colour = pitch · bend = trill', W - 22, 42);
-  if (!document.hasFocus()) { ctx.fillStyle = '#111111'; ctx.fillText('Click the page so it can hear your keys', W - 22, 60); }
+  if (!document.hasFocus()) { ctx.fillStyle = PAL().ink; ctx.fillText('Click the page so it can hear your keys', W - 22, 60); }
 }
 
 /* ============ EXPORT ============ */
@@ -777,7 +803,8 @@ $('svg').addEventListener('click', blurAfter(() => {
   if (!specimens.some(s => s.ch !== ' ')) return toast('Type some letters first.');
   const L = exportLayout(), wk = 1.35, paths = [];
   for (const { sp, cx, cy } of L.pos) for (const q of sp.segs) paths.push(svgTwig(cx + q.x * L.S, cy + q.y * L.S, q.a, q.len * L.S, q.st, wk));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.w.toFixed(0)} ${L.h.toFixed(0)}" width="${L.w.toFixed(0)}" height="${L.h.toFixed(0)}">\n<title>Song Nest — ${trackName || 'untitled'}</title>\n${paths.join('\n')}\n</svg>`;
+  const ground = look === 'line' ? `<rect width="${L.w.toFixed(0)}" height="${L.h.toFixed(0)}" fill="#0B0B0B"/>\n` : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.w.toFixed(0)} ${L.h.toFixed(0)}" width="${L.w.toFixed(0)}" height="${L.h.toFixed(0)}">\n<title>Song Nest — ${trackName || 'untitled'}</title>\n${ground}${paths.join('\n')}\n</svg>`;
   download(new Blob([svg], { type: 'image/svg+xml' }), `song-nest-letters-${stamp()}.svg`);
 }));
 $('png').addEventListener('click', blurAfter(() => {
@@ -785,15 +812,18 @@ $('png').addEventListener('click', blurAfter(() => {
   const L = exportLayout(), k = 3, c = document.createElement('canvas');
   c.width = Math.ceil(L.w * k); c.height = Math.ceil(L.h * k);
   const g = c.getContext('2d'); g.scale(k, k);
+  if (look === 'line') { g.fillStyle = '#0B0B0B'; g.fillRect(0, 0, L.w, L.h); }
   for (const { sp, cx, cy } of L.pos) for (const q of sp.segs) drawTwig(g, cx + q.x * L.S, cy + q.y * L.S, q.a, q.len * L.S, q.st, { wk: 1.35, dark: .82, noShadow: true });
   c.toBlob(b => download(b, `song-nest-letters-${stamp()}.png`), 'image/png');
 }));
 
 
+const SP = () => look === 'line' ? { bg: '#0B0B0B', ink: '#F2F2F2', sub: '#BBBBBB', mute: '#8A8A8A', mute2: '#777777' } : { bg: '#FFFFFF', ink: '#111111', sub: '#555555', mute: '#777777', mute2: '#888888' };
 /* ============ SPECIMEN SHEET (print-ready, 11 × 17 in) ============ */
 const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function svgTwig(x, y, a, len, st, wk) {
-  const poly = twigPoly(x, y, a, len, st, wk), col = rgb(st.c, .82);
+  if (look === 'line') wk *= lineWk(st);
+  const poly = twigPoly(x, y, a, len, st, wk), col = stickFill(st, .82);
   let out = '';
   for (const b of branchGeoms(x, y, a, len, st, wk)) { const bp = twigPoly(b.x, b.y, b.a, b.len, b.st, wk); out += `<path d="M${bp.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`; }
   out += `<path d="M${poly.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L')}Z" fill="${col}"/>`;
@@ -805,7 +835,7 @@ function svgLetter(sp, cx, cy, S) {
   let out = '';
   for (const m of sp.missing || []) {
     const dx = Math.cos(m.ang) * m.len / 2 * S, dy = Math.sin(m.ang) * m.len / 2 * S, x = cx + m.mx * S, y = cy + m.my * S;
-    out += `<line x1="${(x - dx).toFixed(2)}" y1="${(y - dy).toFixed(2)}" x2="${(x + dx).toFixed(2)}" y2="${(y + dy).toFixed(2)}" stroke="#111" stroke-width=".6" stroke-dasharray="1.6 2.4" stroke-linecap="round"/>`;
+    out += `<line x1="${(x - dx).toFixed(2)}" y1="${(y - dy).toFixed(2)}" x2="${(x + dx).toFixed(2)}" y2="${(y + dy).toFixed(2)}" stroke="${SP().ink}" stroke-width=".6" stroke-dasharray="1.6 2.4" stroke-linecap="round"/>`;
   }
   for (const q of sp.segs) out += svgTwig(cx + q.x * S, cy + q.y * S, q.a, q.len * S, q.st, Math.max(.35, S / nest.S) * 1.1);
   return out;
@@ -837,7 +867,7 @@ function sonogramPNG(w, h) {
     const ci = Math.min(cols.length - 1, Math.floor(x / w * cols.length)), col = cols[ci];
     for (let y = 0; y < h; y++) {
       const b = Math.min(SONO_BANDS - 1, Math.floor((1 - y / h) * SONO_BANDS));
-      const v = Math.pow(clamp((col[b] - lo) / (hi - lo)), 1.4), k = Math.round(255 - v * 238), o = (y * w + x) * 4;
+      const v = Math.pow(clamp((col[b] - lo) / (hi - lo)), 1.4), k = look === 'line' ? Math.round(11 + v * 231) : Math.round(255 - v * 238), o = (y * w + x) * 4;
       im.data[o] = im.data[o + 1] = im.data[o + 2] = k; im.data[o + 3] = 255;
     }
   }
@@ -845,16 +875,16 @@ function sonogramPNG(w, h) {
   return c.toDataURL('image/png');
 }
 function specimenSVG() {
-  const Wp = 792, Hp = 1224, M = 54, IW = Wp - M * 2, parts = [];
-  const T = (x, y, txt, size, opt = {}) => parts.push(`<text x="${x}" y="${y}" font-family="Inter, Helvetica, Arial, sans-serif" font-size="${size}" font-weight="${opt.w || 400}" fill="${opt.c || '#111'}"${opt.anchor ? ` text-anchor="${opt.anchor}"` : ''}${opt.ls ? ` letter-spacing="${opt.ls}"` : ''}>${esc(txt)}</text>`);
-  const rule = (y, c = '#111', w = .75) => parts.push(`<line x1="${M}" y1="${y}" x2="${Wp - M}" y2="${y}" stroke="${c}" stroke-width="${w}"/>`);
+  const Wp = 792, Hp = 1224, M = 54, IW = Wp - M * 2, parts = [], C = SP();
+  const T = (x, y, txt, size, opt = {}) => parts.push(`<text x="${x}" y="${y}" font-family="Inter, Helvetica, Arial, sans-serif" font-size="${size}" font-weight="${opt.w || 400}" fill="${opt.c || C.ink}"${opt.anchor ? ` text-anchor="${opt.anchor}"` : ''}${opt.ls ? ` letter-spacing="${opt.ls}"` : ''}>${esc(txt)}</text>`);
+  const rule = (y, c = C.ink, w = .75) => parts.push(`<line x1="${M}" y1="${y}" x2="${Wp - M}" y2="${y}" stroke="${c}" stroke-width="${w}"/>`);
   const title = trackName || 'Untitled recording', d = new Date();
   // header
-  T(M, M + 8, 'SONG NEST · TYPE SPECIMEN', 7.5, { w: 600, ls: 1.6, c: '#555' });
+  T(M, M + 8, 'SONG NEST · TYPE SPECIMEN', 7.5, { w: 600, ls: 1.6, c: C.sub });
   T(M, M + 42, title, 28, { w: 600 });
-  T(M, M + 62, 'Recording: [recordist] · [xeno-canto XC number] · [place] · [date] · [licence]', 8.5, { c: '#777' });
-  T(Wp - M, M + 8, `${sticks.length} sticks from ${syllableCount} sounds`, 8.5, { anchor: 'end', c: '#555' });
-  T(Wp - M, M + 22, `Snap ${Math.round(snap * 100)}%`, 8.5, { anchor: 'end', c: '#555' });
+  T(M, M + 62, 'Recording: [recordist] · [xeno-canto XC number] · [place] · [date] · [licence]', 8.5, { c: C.mute });
+  T(Wp - M, M + 8, `${sticks.length} sticks from ${syllableCount} sounds`, 8.5, { anchor: 'end', c: C.sub });
+  T(Wp - M, M + 22, `Snap ${Math.round(snap * 100)}%`, 8.5, { anchor: 'end', c: C.sub });
   rule(M + 76);
   // the nest
   const box = { x: M, y: M + 92, w: IW, h: 420 };
@@ -862,25 +892,25 @@ function specimenSVG() {
   for (const s of sticks) { const r = s.len / 2; x0 = Math.min(x0, s.x - r); x1 = Math.max(x1, s.x + r); y0 = Math.min(y0, s.y - r); y1 = Math.max(y1, s.y + r); }
   const k = Math.min(box.w / (x1 - x0), box.h / (y1 - y0)), ox = box.x + (box.w - (x1 - x0) * k) / 2 - x0 * k, oy = box.y + (box.h - (y1 - y0) * k) / 2 - y0 * k;
   for (const s of sticks) parts.push(svgTwig(ox + s.x * k, oy + s.y * k, s.a, s.len * k, s, k));
-  T(M, box.y + box.h + 18, 'The nest: one stick per gesture of song, laid down in the order it was sung.', 8, { c: '#777' });
+  T(M, box.y + box.h + 18, 'The nest: one stick per gesture of song, laid down in the order it was sung.', 8, { c: C.mute });
   // alphabet, each letter from the full nest
   let y = box.y + box.h + 52;
-  T(M, y, 'ALPHABET', 7.5, { w: 600, ls: 1.6, c: '#555' });
-  T(M + 70, y, 'each letter found in the full nest', 8, { c: '#777' });
+  T(M, y, 'ALPHABET', 7.5, { w: 600, ls: 1.6, c: C.sub });
+  T(M + 70, y, 'each letter found in the full nest', 8, { c: C.mute });
   const SL = 30, cw = IW / 13;
   'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((ch, i) => {
     const place = findLetter(ch), sp = { ...letterSegs(place, snap) };
     const cx = M + cw * (i % 13) + cw / 2, cy = y + 42 + Math.floor(i / 13) * 92;
     parts.push(svgLetter(sp, cx, cy, SL));
-    T(cx, cy + 36, `${ch}  ${place.found}/${place.of}`, 6.5, { anchor: 'middle', c: '#888' });
+    T(cx, cy + 36, `${ch}  ${place.found}/${place.of}`, 6.5, { anchor: 'middle', c: C.mute2 });
   });
   // sample text, written in order so the nest runs down
   y += 42 + 92 + 76;
   const typed = specimens.length ? specimens : null;
   const word = (title.toUpperCase().replace(/[^A-Z ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 22)) || 'SONG NEST';
   const sample = typed || writeFromNest(word);
-  T(M, y, 'SAMPLE', 7.5, { w: 600, ls: 1.6, c: '#555' });
-  T(M + 58, y, typed ? 'written while listening, each letter using up its sticks' : `“${word}”, written in order: each letter uses up its sticks`, 8, { c: '#777' });
+  T(M, y, 'SAMPLE', 7.5, { w: 600, ls: 1.6, c: C.sub });
+  T(M + 58, y, typed ? 'written while listening, each letter using up its sticks' : `“${word}”, written in order: each letter uses up its sticks`, 8, { c: C.mute });
   const SS = 34, lw = SS * 1.55, sw = SS * .8; let cx = M + lw / 2, row = 0;
   for (const sp of sample) {
     if (sp.ch === ' ') { cx += sw; continue; }
@@ -891,16 +921,16 @@ function specimenSVG() {
   y += 46 + 74 + 70;
   const png = sonogramPNG(1400, 180);
   if (png) {
-    T(M, y, 'SONOGRAM', 7.5, { w: 600, ls: 1.6, c: '#555' });
-    T(M + 72, y, `the whole recording, ${fmt(sonogram.dur)}, ${SONO_FMIN} Hz – ${SONO_FMAX / 1000} kHz`, 8, { c: '#777' });
+    T(M, y, 'SONOGRAM', 7.5, { w: 600, ls: 1.6, c: C.sub });
+    T(M + 72, y, `the whole recording, ${fmt(sonogram.dur)}, ${SONO_FMIN} Hz – ${SONO_FMAX / 1000} kHz`, 8, { c: C.mute });
     parts.push(`<image x="${M}" y="${y + 10}" width="${IW}" height="90" preserveAspectRatio="none" href="${png}"/>`);
-    parts.push(`<rect x="${M}" y="${y + 10}" width="${IW}" height="90" fill="none" stroke="#111" stroke-width=".5"/>`);
+    parts.push(`<rect x="${M}" y="${y + 10}" width="${IW}" height="90" fill="none" stroke="${C.ink}" stroke-width=".5"/>`);
   }
   // footer
-  rule(Hp - M - 14, '#111', .5);
-  T(M, Hp - M, 'Tools for Drawing · Project 1B · [names]', 8, { c: '#555' });
-  T(Wp - M, Hp - M, d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), 8, { anchor: 'end', c: '#555' });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="11in" height="17in" viewBox="0 0 ${Wp} ${Hp}">\n<title>Song Nest specimen — ${esc(title)}</title>\n<rect width="${Wp}" height="${Hp}" fill="#fff"/>\n${parts.join('\n')}\n</svg>`;
+  rule(Hp - M - 14, C.ink, .5);
+  T(M, Hp - M, 'Tools for Drawing · Project 1B · [names]', 8, { c: C.sub });
+  T(Wp - M, Hp - M, d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }), 8, { anchor: 'end', c: C.sub });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="11in" height="17in" viewBox="0 0 ${Wp} ${Hp}">\n<title>Song Nest specimen — ${esc(title)}</title>\n<rect width="${Wp}" height="${Hp}" fill="${C.bg}"/>\n${parts.join('\n')}\n</svg>`;
 }
 $('sheet').addEventListener('click', blurAfter(() => {
   if (sticks.length < 4) return toast('Build a nest first: press Whole song, or play some birdsong.');
@@ -917,6 +947,7 @@ function frame(now) {
 }
 layout();
 ui();
+setLook(look);
 requestAnimationFrame(frame);
 </script>
 </body>
