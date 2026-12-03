@@ -63,6 +63,7 @@ The page shows only the nest and the letter row: no toolbar, no labels. Snap is 
 - Click the page to play or pause (the demo birdsong if no recording is loaded).
 - Drag an audio file onto the page to play it.
 - Press 1 to fill the nest with the whole song at once (the loaded recording, or 40 s of demo birdsong).
-- Press 2 for the eagle: a screech, then the nest blows apart and starts over empty.
+- Press 2 for the eagle: a patriotic CAW, then the nest blows apart and starts over empty.
+- Press 3 to play the demo birdsong.
 - Type A–Z to pull letters out of the nest; Backspace removes one, Space adds a gap.
 - Press ` (backtick, top-left of the keyboard) to show or hide the toolbar for Whole song, the Twig/Line look, exports and the plate.

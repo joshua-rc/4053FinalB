@@ -730,7 +730,8 @@ window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === '`') { e.preventDefault(); document.body.classList.toggle('showui'); layout(); return; }
   if (e.key === '1') { e.preventDefault(); buildWholeSong(); return; }      // 1: fill the nest with the whole song at once
-  if (e.key === '2') { e.preventDefault(); eagle(); return; }               // 2: eagle screech, the nest blows up
+  if (e.key === '2') { e.preventDefault(); eagle(); return; }               // 2: eagle CAW, the nest blows up
+  if (e.key === '3') { e.preventDefault(); startDemo(); return; }           // 3: play the demo birdsong
   if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
   if (e.key === 'Backspace') { e.preventDefault(); if (extracting) extracting = null; else specimens.pop(); return; }
   if (e.key === ' ') { e.preventDefault(); if (extracting) commit(); specimens.push({ ch: ' ' }); return; }
@@ -789,16 +790,6 @@ function draw(now) {
   const P = plate();
   if (E) {
     const pl = E.place;
-    ctx.setLineDash([3, 5]); ctx.lineWidth = 1.4; ctx.lineCap = 'round';
-    pl.pairs.forEach((p, i) => {
-      const g = clamp((et - i * T_STAG) / 260) * (et > T_HOLD ? 1 - clamp((et - T_HOLD) / 200) : 1);
-      if (g <= 0) return;
-      const dx = Math.cos(p.ta) * p.tl / 2 * g, dy = Math.sin(p.ta) * p.tl / 2 * g;
-      ctx.strokeStyle = p.stick ? `rgba(${PAL().ghost},${.5 * g})` : `rgba(${PAL().ghost},${.9 * g})`;
-      ctx.lineWidth = p.stick ? 1.4 : 2;
-      ctx.beginPath(); ctx.moveTo(p.mx - dx, p.my - dy); ctx.lineTo(p.mx + dx, p.my + dy); ctx.stroke();
-    });
-    ctx.setLineDash([]);
     if (et < T_HOLD) {
       pl.pairs.forEach((p, i) => {
         const m = ease(clamp((et - T_MOVE0 - i * T_STAG) / T_MOVE)), q = pulled(p, m * E.k); if (!q) return;
@@ -818,7 +809,7 @@ function drawPlate(P, flying) {
   const top = P.top;
   ctx.fillStyle = PAL().bg; ctx.fillRect(0, top, W, H - top);
   if (grainPat) { ctx.fillStyle = grainPat; ctx.fillRect(0, top, W, H - top); }
-  ctx.fillStyle = PAL().ink; ctx.fillRect(0, top, W, 1);
+  ctx.fillStyle = PAL().ink; ctx.globalAlpha = .12; ctx.fillRect(0, top, W, 1); ctx.globalAlpha = 1;
   ctx.fillStyle = PAL().guide;
   for (let r = 0; r < P.rows; r++) ctx.fillRect(24, top + 42 + r * P.rowH + P.cell * 1.18, W - 48, 1);
   let num = 0;
@@ -1143,30 +1134,37 @@ $('ppng').addEventListener('click', blurAfter(() => {
 }));
 
 /* ============ 2: EAGLE ============
-   A synthesised hawk screech (the "meme eagle" is a red-tailed hawk); the nest shakes, then blows apart.
+   A synthesised patriotic eagle CAW; the nest shakes, then blows apart.
    The sound goes straight to the speakers, not into the analyser, so the scream itself never grows sticks. */
 let debris = [], boomT = -1e9, windUp = null;
-function screech(t0) {
-  const A = actx, out = A.createGain(); out.gain.value = .9; out.connect(A.destination);
-  const dur = 2.1, env = A.createGain(); env.gain.setValueAtTime(0, t0);
-  env.gain.linearRampToValueAtTime(1, t0 + .06); env.gain.setValueAtTime(1, t0 + .5);
-  env.gain.exponentialRampToValueAtTime(.35, t0 + 1.5); env.gain.exponentialRampToValueAtTime(.001, t0 + dur);
-  const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;
-  const hp = A.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
-  // rasp: the tone is chopped ~110 times a second, which gives the scream its tear
+function screech(t0) {                     // the patriotic CAW: one short, blown-out cry with a big echo behind it
+  const A = actx, out = A.createGain(); out.gain.value = .8; out.connect(A.destination);
+  const dur = .95, env = A.createGain();
+  env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(1, t0 + .025); env.gain.setValueAtTime(1, t0 + .35);
+  env.gain.exponentialRampToValueAtTime(.25, t0 + .75); env.gain.exponentialRampToValueAtTime(.001, t0 + dur);
+  const drive = A.createWaveShaper(), curve = new Float32Array(1024);       // overdriven, like a clip played too loud
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 6) * .9; }
+  drive.curve = curve;
   const rasp = A.createGain(), lfo = A.createOscillator(), lfoG = A.createGain();
-  lfo.frequency.setValueAtTime(95, t0); lfo.frequency.linearRampToValueAtTime(130, t0 + dur); lfoG.gain.value = .5; rasp.gain.value = .5;
+  lfo.frequency.setValueAtTime(70, t0); lfo.frequency.linearRampToValueAtTime(48, t0 + dur); lfoG.gain.value = .6; rasp.gain.value = .45;
   lfo.connect(lfoG).connect(rasp.gain);
-  const f = (o, k) => { o.frequency.setValueAtTime(2300 * k, t0); o.frequency.exponentialRampToValueAtTime(3100 * k, t0 + .14);
-    o.frequency.exponentialRampToValueAtTime(2700 * k, t0 + .6); o.frequency.exponentialRampToValueAtTime(1500 * k, t0 + dur); };
-  for (const [type, k, g] of [['sawtooth', 1, .5], ['sawtooth', 1.012, .4], ['square', .5, .18]]) {
+  const f = (o, k) => { o.frequency.setValueAtTime(1700 * k, t0); o.frequency.exponentialRampToValueAtTime(2500 * k, t0 + .05);
+    o.frequency.exponentialRampToValueAtTime(2250 * k, t0 + .3); o.frequency.exponentialRampToValueAtTime(1100 * k, t0 + dur); };
+  for (const [type, k, g] of [['sawtooth', 1, .5], ['sawtooth', 1.02, .4], ['square', .5, .25], ['sawtooth', 1.5, .12]]) {
     const o = A.createOscillator(), og = A.createGain(); o.type = type; f(o, k); og.gain.value = g;
     o.connect(og).connect(rasp); o.start(t0); o.stop(t0 + dur + .05);
   }
-  bp.frequency.setValueAtTime(2600, t0); bp.frequency.exponentialRampToValueAtTime(3200, t0 + .14); bp.frequency.exponentialRampToValueAtTime(1700, t0 + dur);
-  const n = A.createBufferSource(), ng = A.createGain(); n.buffer = noiseBuf; n.loop = true; ng.gain.value = .35;
-  n.connect(ng).connect(bp); n.start(t0); n.stop(t0 + dur);
-  rasp.connect(bp); bp.connect(hp).connect(env).connect(out);
+  const n = A.createBufferSource(), ng = A.createGain(); n.buffer = noiseBuf; n.loop = true; ng.gain.value = .45;
+  n.connect(ng).connect(rasp); n.start(t0); n.stop(t0 + dur);
+  const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+  bp.frequency.setValueAtTime(2000, t0); bp.frequency.exponentialRampToValueAtTime(2700, t0 + .05); bp.frequency.exponentialRampToValueAtTime(1300, t0 + dur);
+  const hp = A.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 600;
+  rasp.connect(bp).connect(drive).connect(hp).connect(env).connect(out);
+  // the canyon echo
+  const dl = A.createDelay(1), fb = A.createGain(), wet = A.createGain(), dlp = A.createBiquadFilter();
+  dl.delayTime.value = .22; fb.gain.value = .42; wet.gain.value = .5; dlp.type = 'lowpass'; dlp.frequency.value = 3200;
+  env.connect(dl); dl.connect(dlp).connect(fb).connect(dl); dlp.connect(wet).connect(out);
+  setTimeout(() => { try { out.disconnect(); } catch (e) {} }, (t0 - A.currentTime + 4) * 1000);
   lfo.start(t0); lfo.stop(t0 + dur + .05);
 }
 function boom(t0) {
