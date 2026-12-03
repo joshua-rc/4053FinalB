@@ -57,3 +57,10 @@ and a caption with the bird's name, the letters, stroke counts, a recording cred
 Set each nest's letters and photo in the cards below the preview; **Letter snap** sets how far the red sticks straighten toward the letter.
 Save as SVG (for Illustrator / printing) or PNG. The plate lasts until the page is reloaded.
 Use photos you took or have the rights to, and credit them.
+
+### Presentation mode (current default)
+The page shows only the nest and the letter row: no toolbar, no labels. Snap is fixed at 20%.
+- Click the page to play or pause (the demo birdsong if no recording is loaded).
+- Drag an audio file onto the page to play it.
+- Type A–Z to pull letters out of the nest; Backspace removes one, Space adds a gap.
+- Press ` (backtick, top-left of the keyboard) to show or hide the toolbar for Whole song, the Twig/Line look, exports and the plate.
