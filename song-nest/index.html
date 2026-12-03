@@ -160,6 +160,7 @@ function ensureAudio() {
   actx.createMediaElementSource(audioEl).connect(mix);
   demoBus = actx.createGain(); demoBus.gain.value = .9; demoBus.connect(mix);
   noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+  setTimeout(() => loadEagle(), 0);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 
@@ -707,11 +708,13 @@ function press(ch) {
   const place = findLetter(ch);
   if (!place.found) { toast(`Not enough song yet for ${ch}. Keep listening.`); return; }
   const { segs, missing } = letterSegs(place, snap);
-  extracting = { ch, place, t0: performance.now(), k: snap, segs, missing, ts: fmt(nowTime()) };
+  specimens.push({ ch, pending: true, t0: performance.now() });              // shows in the row the moment the key goes down
+  extracting = { ch, place, t0: performance.now(), k: snap, segs, missing, ts: fmt(nowTime()), idx: specimens.length - 1 };
 }
 function commit() {
   const E = extracting; if (!E) return;
-  specimens.push({ ch: E.ch, segs: E.segs, missing: E.missing, ts: E.ts, snap: E.k, found: E.place.found, of: E.place.of });
+  const done = { ch: E.ch, segs: E.segs, missing: E.missing, ts: E.ts, snap: E.k, found: E.place.found, of: E.place.of, landed: performance.now() };
+  if (specimens[E.idx] && specimens[E.idx].pending) specimens[E.idx] = done; else specimens.push(done);
   if (specimens.length > 400) specimens.shift();
   const gone = new Set(E.place.pairs.map(p => p.stick).filter(Boolean));
   sticks = sticks.filter(s => !gone.has(s)); usedCount += gone.size;          // the letter uses these sticks up
@@ -733,7 +736,7 @@ window.addEventListener('keydown', e => {
   if (e.key === '2') { e.preventDefault(); eagle(); return; }               // 2: eagle CAW, the nest blows up
   if (e.key === '3') { e.preventDefault(); startDemo(); return; }           // 3: play the demo birdsong
   if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
-  if (e.key === 'Backspace') { e.preventDefault(); if (extracting) extracting = null; else specimens.pop(); return; }
+  if (e.key === 'Backspace') { e.preventDefault(); if (extracting) { specimens.splice(extracting.idx, 1); extracting = null; } else specimens.pop(); return; }
   if (e.key === ' ') { e.preventDefault(); if (extracting) commit(); specimens.push({ ch: ' ' }); return; }
   if (e.key.length === 1 && /[a-z]/i.test(e.key)) { e.preventDefault(); press(e.key.toUpperCase()); }
 });
@@ -767,7 +770,7 @@ function drawLetter(g, sp, cx, cy, S, rot, opts = {}) {
 }
 
 /* ============ DRAW ============ */
-const T_FADE = 220, T_MOVE0 = 120, T_STAG = 70, T_MOVE = 520, T_HOLD = 1350, T_FLY = 480;
+const T_FADE = 150, T_MOVE0 = 50, T_STAG = 40, T_MOVE = 360, T_HOLD = 760, T_FLY = 340;
 function draw(now) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = PAL().bg; ctx.fillRect(0, 0, W, H);
@@ -797,15 +800,15 @@ function draw(now) {
       });
 
     } else {
-      const f = easeOut(clamp((et - T_HOLD) / T_FLY)), slot = slotOf(specimens.length, specimens.length + 1, P);
+      const f = easeOut(clamp((et - T_HOLD) / T_FLY)), slot = slotOf(E.idx, specimens.length, P);
       const tx = slot ? slot.cx : pl.px, ty = slot ? slot.cy : pl.py, tS = slot ? slot.S : pl.S;
       drawLetter(ctx, { segs: E.segs, missing: E.missing }, lerp(pl.px, tx, f), lerp(pl.py, ty, f), lerp(pl.S, tS, f), lerp(pl.rot, 0, f), { lift: .3 * (1 - f), wk: lerp(1.15, Math.max(.55, tS / nest.S), f), noGhost: f < .6 });
       if (et > T_HOLD + T_FLY) commit();
     }
   }
-  drawPlate(P, !!(E && et >= T_HOLD));
+  drawPlate(P);
 }
-function drawPlate(P, flying) {
+function drawPlate(P) {
   const top = P.top;
   ctx.fillStyle = PAL().bg; ctx.fillRect(0, top, W, H - top);
   if (grainPat) { ctx.fillStyle = grainPat; ctx.fillRect(0, top, W, H - top); }
@@ -815,7 +818,13 @@ function drawPlate(P, flying) {
   let num = 0;
   specimens.forEach((sp, idx) => {
     if (sp.ch !== ' ') num++;
-    const slot = slotOf(idx, specimens.length + (flying ? 1 : 0), P); if (!slot || sp.ch === ' ') return;
+    const slot = slotOf(idx, specimens.length, P); if (!slot || sp.ch === ' ') return;
+    if (sp.pending) {                                       // typed, still being found: the plain character holds the slot
+      const a = .22 + .12 * Math.sin((performance.now() - sp.t0) / 140);
+      ctx.save(); ctx.globalAlpha = a * clamp((performance.now() - sp.t0) / 60); ctx.fillStyle = PAL().ink;
+      ctx.font = `500 ${Math.round(slot.S * 1.05)}px Inter, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(sp.ch, slot.cx, slot.cy); ctx.restore(); return;
+    }
     drawLetter(ctx, sp, slot.cx, slot.cy, slot.S, 0, {});
   });
 }
@@ -1134,7 +1143,7 @@ $('ppng').addEventListener('click', blurAfter(() => {
 }));
 
 /* ============ 2: EAGLE ============
-   A synthesised patriotic eagle CAW; the nest shakes, then blows apart.
+   The eagle (eagle.mp3, with a synthesised CAW as fallback); the nest shakes, then blows apart.
    The sound goes straight to the speakers, not into the analyser, so the scream itself never grows sticks. */
 let debris = [], boomT = -1e9, windUp = null;
 function screech(t0) {                     // the patriotic CAW: one short, blown-out cry with a big echo behind it
@@ -1168,7 +1177,7 @@ function screech(t0) {                     // the patriotic CAW: one short, blow
   lfo.start(t0); lfo.stop(t0 + dur + .05);
 }
 function boom(t0) {
-  const A = actx, out = A.createGain(); out.gain.value = .6; out.connect(A.destination);
+  const A = actx, out = A.createGain(); out.gain.value = .45; out.connect(A.destination);
   const n = A.createBufferSource(), lp = A.createBiquadFilter(), ng = A.createGain();
   n.buffer = noiseBuf; lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t0); lp.frequency.exponentialRampToValueAtTime(120, t0 + 1.4);
   ng.gain.setValueAtTime(1, t0); ng.gain.exponentialRampToValueAtTime(.001, t0 + 1.6);
@@ -1178,12 +1187,22 @@ function boom(t0) {
   og.gain.setValueAtTime(1, t0); og.gain.exponentialRampToValueAtTime(.001, t0 + 1.1);
   o.connect(og).connect(out); o.start(t0); o.stop(t0 + 1.2);
 }
+let eagleBuf = null, eagleLoading = null;
+function loadEagle() {                                       // eagle.mp3 is fetched once, the first time audio starts
+  if (!eagleLoading) eagleLoading = fetch('eagle.mp3').then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => (eagleBuf = b)).catch(() => null);
+  return eagleLoading;
+}
+function caw(t) {                                            // the recording if it's ready, the synthesised one if not
+  if (!eagleBuf) return screech(t);
+  const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = 1;
+  src.buffer = eagleBuf; src.connect(g).connect(actx.destination); src.start(t);
+}
 function eagle() {
-  ensureAudio(); if (actx.state === 'suspended') actx.resume();
-  if (windUp || !sticks.length) { if (!sticks.length) { const t = actx.currentTime + .02; screech(t); } return; }
+  ensureAudio(); if (actx.state === 'suspended') actx.resume(); loadEagle();
+  if (windUp || !sticks.length) { if (!sticks.length) caw(actx.currentTime + .02); return; }
   extracting = null;
-  const t = actx.currentTime + .02, delay = .42;
-  screech(t); boom(t + delay);
+  const t = actx.currentTime + .02, delay = .36;              // the blast lands as the cry swells
+  caw(t); boom(t + delay);
   windUp = performance.now();
   setTimeout(explode, delay * 1000);
 }
