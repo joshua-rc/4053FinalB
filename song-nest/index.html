@@ -1146,36 +1146,6 @@ $('ppng').addEventListener('click', blurAfter(() => {
    The eagle (eagle.mp3, with a synthesised CAW as fallback); the nest shakes, then blows apart.
    The sound goes straight to the speakers, not into the analyser, so the scream itself never grows sticks. */
 let debris = [], boomT = -1e9, windUp = null;
-function screech(t0) {                     // the patriotic CAW: one short, blown-out cry with a big echo behind it
-  const A = actx, out = A.createGain(); out.gain.value = .8; out.connect(A.destination);
-  const dur = .95, env = A.createGain();
-  env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(1, t0 + .025); env.gain.setValueAtTime(1, t0 + .35);
-  env.gain.exponentialRampToValueAtTime(.25, t0 + .75); env.gain.exponentialRampToValueAtTime(.001, t0 + dur);
-  const drive = A.createWaveShaper(), curve = new Float32Array(1024);       // overdriven, like a clip played too loud
-  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 6) * .9; }
-  drive.curve = curve;
-  const rasp = A.createGain(), lfo = A.createOscillator(), lfoG = A.createGain();
-  lfo.frequency.setValueAtTime(70, t0); lfo.frequency.linearRampToValueAtTime(48, t0 + dur); lfoG.gain.value = .6; rasp.gain.value = .45;
-  lfo.connect(lfoG).connect(rasp.gain);
-  const f = (o, k) => { o.frequency.setValueAtTime(1700 * k, t0); o.frequency.exponentialRampToValueAtTime(2500 * k, t0 + .05);
-    o.frequency.exponentialRampToValueAtTime(2250 * k, t0 + .3); o.frequency.exponentialRampToValueAtTime(1100 * k, t0 + dur); };
-  for (const [type, k, g] of [['sawtooth', 1, .5], ['sawtooth', 1.02, .4], ['square', .5, .25], ['sawtooth', 1.5, .12]]) {
-    const o = A.createOscillator(), og = A.createGain(); o.type = type; f(o, k); og.gain.value = g;
-    o.connect(og).connect(rasp); o.start(t0); o.stop(t0 + dur + .05);
-  }
-  const n = A.createBufferSource(), ng = A.createGain(); n.buffer = noiseBuf; n.loop = true; ng.gain.value = .45;
-  n.connect(ng).connect(rasp); n.start(t0); n.stop(t0 + dur);
-  const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
-  bp.frequency.setValueAtTime(2000, t0); bp.frequency.exponentialRampToValueAtTime(2700, t0 + .05); bp.frequency.exponentialRampToValueAtTime(1300, t0 + dur);
-  const hp = A.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 600;
-  rasp.connect(bp).connect(drive).connect(hp).connect(env).connect(out);
-  // the canyon echo
-  const dl = A.createDelay(1), fb = A.createGain(), wet = A.createGain(), dlp = A.createBiquadFilter();
-  dl.delayTime.value = .22; fb.gain.value = .42; wet.gain.value = .5; dlp.type = 'lowpass'; dlp.frequency.value = 3200;
-  env.connect(dl); dl.connect(dlp).connect(fb).connect(dl); dlp.connect(wet).connect(out);
-  setTimeout(() => { try { out.disconnect(); } catch (e) {} }, (t0 - A.currentTime + 4) * 1000);
-  lfo.start(t0); lfo.stop(t0 + dur + .05);
-}
 function boom(t0) {
   const A = actx, out = A.createGain(); out.gain.value = .45; out.connect(A.destination);
   const n = A.createBufferSource(), lp = A.createBiquadFilter(), ng = A.createGain();
@@ -1187,19 +1157,20 @@ function boom(t0) {
   og.gain.setValueAtTime(1, t0); og.gain.exponentialRampToValueAtTime(.001, t0 + 1.1);
   o.connect(og).connect(out); o.start(t0); o.stop(t0 + 1.2);
 }
-let eagleBuf = null, eagleLoading = null;
-function loadEagle() {                                       // eagle.mp3 is fetched once, the first time audio starts
-  if (!eagleLoading) eagleLoading = fetch('eagle.mp3').then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => (eagleBuf = b)).catch(() => null);
-  return eagleLoading;
+let eagleBuf = null, eagleBytes = fetch('eagle.mp3').then(r => r.arrayBuffer()).catch(() => null);   // fetched as the page opens
+let eagleDecoding = null;
+function loadEagle() {
+  if (!eagleDecoding) eagleDecoding = eagleBytes.then(b => b && actx.decodeAudioData(b)).then(b => (eagleBuf = b || null)).catch(() => null);
+  return eagleDecoding;
 }
-function caw(t) {                                            // the recording if it's ready, the synthesised one if not
-  if (!eagleBuf) return screech(t);
-  const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = 1;
-  src.buffer = eagleBuf; src.connect(g).connect(actx.destination); src.start(t);
+function caw(t) {
+  const src = actx.createBufferSource(); src.buffer = eagleBuf; src.connect(actx.destination); src.start(t);
 }
-function eagle() {
-  ensureAudio(); if (actx.state === 'suspended') actx.resume(); loadEagle();
-  if (windUp || !sticks.length) { if (!sticks.length) caw(actx.currentTime + .02); return; }
+async function eagle() {
+  ensureAudio(); if (actx.state === 'suspended') actx.resume();
+  if (windUp) return;
+  if (!eagleBuf) { windUp = performance.now(); await loadEagle(); windUp = null; if (!eagleBuf) { toast('Couldn’t load eagle.mp3.'); return; } }
+  if (!sticks.length) { caw(actx.currentTime + .02); return; }
   extracting = null;
   const t = actx.currentTime + .02, delay = .36;              // the blast lands as the cry swells
   caw(t); boom(t + delay);
