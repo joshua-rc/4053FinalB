@@ -730,6 +730,7 @@ window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === '`') { e.preventDefault(); document.body.classList.toggle('showui'); layout(); return; }
   if (e.key === '1') { e.preventDefault(); buildWholeSong(); return; }      // 1: fill the nest with the whole song at once
+  if (e.key === '2') { e.preventDefault(); eagle(); return; }               // 2: eagle screech, the nest blows up
   if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
   if (e.key === 'Backspace') { e.preventDefault(); if (extracting) extracting = null; else specimens.pop(); return; }
   if (e.key === ' ') { e.preventDefault(); if (extracting) commit(); specimens.push({ ch: ' ' }); return; }
@@ -1141,11 +1142,86 @@ $('ppng').addEventListener('click', blurAfter(() => {
   img.src = url;
 }));
 
+/* ============ 2: EAGLE ============
+   A synthesised hawk screech (the "meme eagle" is a red-tailed hawk); the nest shakes, then blows apart.
+   The sound goes straight to the speakers, not into the analyser, so the scream itself never grows sticks. */
+let debris = [], boomT = -1e9, windUp = null;
+function screech(t0) {
+  const A = actx, out = A.createGain(); out.gain.value = .9; out.connect(A.destination);
+  const dur = 2.1, env = A.createGain(); env.gain.setValueAtTime(0, t0);
+  env.gain.linearRampToValueAtTime(1, t0 + .06); env.gain.setValueAtTime(1, t0 + .5);
+  env.gain.exponentialRampToValueAtTime(.35, t0 + 1.5); env.gain.exponentialRampToValueAtTime(.001, t0 + dur);
+  const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;
+  const hp = A.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+  // rasp: the tone is chopped ~110 times a second, which gives the scream its tear
+  const rasp = A.createGain(), lfo = A.createOscillator(), lfoG = A.createGain();
+  lfo.frequency.setValueAtTime(95, t0); lfo.frequency.linearRampToValueAtTime(130, t0 + dur); lfoG.gain.value = .5; rasp.gain.value = .5;
+  lfo.connect(lfoG).connect(rasp.gain);
+  const f = (o, k) => { o.frequency.setValueAtTime(2300 * k, t0); o.frequency.exponentialRampToValueAtTime(3100 * k, t0 + .14);
+    o.frequency.exponentialRampToValueAtTime(2700 * k, t0 + .6); o.frequency.exponentialRampToValueAtTime(1500 * k, t0 + dur); };
+  for (const [type, k, g] of [['sawtooth', 1, .5], ['sawtooth', 1.012, .4], ['square', .5, .18]]) {
+    const o = A.createOscillator(), og = A.createGain(); o.type = type; f(o, k); og.gain.value = g;
+    o.connect(og).connect(rasp); o.start(t0); o.stop(t0 + dur + .05);
+  }
+  bp.frequency.setValueAtTime(2600, t0); bp.frequency.exponentialRampToValueAtTime(3200, t0 + .14); bp.frequency.exponentialRampToValueAtTime(1700, t0 + dur);
+  const n = A.createBufferSource(), ng = A.createGain(); n.buffer = noiseBuf; n.loop = true; ng.gain.value = .35;
+  n.connect(ng).connect(bp); n.start(t0); n.stop(t0 + dur);
+  rasp.connect(bp); bp.connect(hp).connect(env).connect(out);
+  lfo.start(t0); lfo.stop(t0 + dur + .05);
+}
+function boom(t0) {
+  const A = actx, out = A.createGain(); out.gain.value = .6; out.connect(A.destination);
+  const n = A.createBufferSource(), lp = A.createBiquadFilter(), ng = A.createGain();
+  n.buffer = noiseBuf; lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t0); lp.frequency.exponentialRampToValueAtTime(120, t0 + 1.4);
+  ng.gain.setValueAtTime(1, t0); ng.gain.exponentialRampToValueAtTime(.001, t0 + 1.6);
+  n.connect(lp).connect(ng).connect(out); n.start(t0); n.stop(t0 + 1.7);
+  const o = A.createOscillator(), og = A.createGain(); o.type = 'sine';
+  o.frequency.setValueAtTime(110, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + .9);
+  og.gain.setValueAtTime(1, t0); og.gain.exponentialRampToValueAtTime(.001, t0 + 1.1);
+  o.connect(og).connect(out); o.start(t0); o.stop(t0 + 1.2);
+}
+function eagle() {
+  ensureAudio(); if (actx.state === 'suspended') actx.resume();
+  if (windUp || !sticks.length) { if (!sticks.length) { const t = actx.currentTime + .02; screech(t); } return; }
+  extracting = null;
+  const t = actx.currentTime + .02, delay = .42;
+  screech(t); boom(t + delay);
+  windUp = performance.now();
+  setTimeout(explode, delay * 1000);
+}
+function explode() {
+  windUp = null; boomT = performance.now();
+  for (const s of sticks) {
+    const dx = s.x - nest.cx, dy = s.y - nest.cy, d = Math.hypot(dx, dy) || 1, sp = 6 + Math.random() * 11 + 1100 / (d + 60);
+    debris.push({ s, x: s.x, y: s.y, a: s.a, vx: dx / d * sp + (Math.random() - .5) * 6, vy: dy / d * sp - 6 - Math.random() * 10, va: (Math.random() - .5) * .5 });
+  }
+  sticks = [];
+}
+function drawEagle(now) {
+  if (windUp) {                                             // the nest trembles while the eagle screams
+    const k = clamp((now - windUp) / 420);
+    for (const s of sticks) { s.x += (Math.random() - .5) * 6 * k; s.y += (Math.random() - .5) * 6 * k; }
+  }
+  const tb = now - boomT;
+  if (tb < 120) { ctx.fillStyle = `rgba(255,255,255,${.85 * (1 - tb / 120)})`; ctx.fillRect(0, 0, W, H); }
+  if (tb < 600) {                                            // shockwave ring
+    const r = easeOut(tb / 600) * Math.max(W, H) * .7;
+    ctx.strokeStyle = `rgba(255,255,255,${.6 * (1 - tb / 600)})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(nest.cx, nest.cy, r, r * .8, 0, 0, TAU); ctx.stroke();
+  }
+  cv.style.transform = tb < 450 ? `translate(${(Math.random() - .5) * 18 * (1 - tb / 450)}px,${(Math.random() - .5) * 18 * (1 - tb / 450)}px)` : '';
+  if (!debris.length) return;
+  for (const p of debris) { p.vx *= .985; p.vy = p.vy * .985 + .42; p.x += p.vx; p.y += p.vy; p.a += p.va; }
+  debris = debris.filter(p => p.y < H + 200 && p.x > -300 && p.x < W + 300 && tb < 6000);
+  for (const p of debris) drawTwig(ctx, p.x, p.y, p.a, p.s.len, p.s, {});
+}
+
 /* ============ LOOP ============ */
 function frame(now) {
   listen();
-  if (!extracting) settleNest();
+  if (!extracting && !windUp) settleNest();
   draw(now);
+  drawEagle(now);
   requestAnimationFrame(frame);
 }
 layout();
