@@ -467,41 +467,76 @@ function drawTwig(g, cx, cy, a, len, st, o = {}) {
    A very short stick that lands beside a long one, with no other short sticks around it, grows from the long one as a side branch.
    Short sticks that land among other short sticks stay loose, so bundles of twigs still form.
    Only the later, short stick grafts: a long stick that arrives later never absorbs what is already there. */
-const SHORT = .6, LONG = 1.0;                              // in letter units (nest.S)
+const SHORT = .7, LONG = .9;                               // in letter units (nest.S)
 function distToStick(px, py, b) {
   const ux = Math.cos(b.a), uy = Math.sin(b.a), dx = px - b.x, dy = py - b.y;
   const along = clamp((dx * ux + dy * uy) / b.len, -.5, .5);
   const qx = b.x + ux * along * b.len, qy = b.y + uy * along * b.len;
   return { d: Math.hypot(px - qx, py - qy), along, side: Math.sign(dx * -uy + dy * ux) || 1 };
 }
+// where stick s crosses stick b: { ts, tb } as fractions along each (−0.5…0.5), or null
+function crossing(s, b) {
+  const ux = Math.cos(s.a), uy = Math.sin(s.a), vx = Math.cos(b.a), vy = Math.sin(b.a);
+  const den = ux * vy - uy * vx; if (Math.abs(den) < 1e-6) return null;
+  const dx = b.x - s.x, dy = b.y - s.y;
+  const ts = (dx * vy - dy * vx) / den / s.len, tb = (dx * uy - dy * ux) / den / b.len;
+  return Math.abs(ts) <= .5 && Math.abs(tb) <= .5 ? { ts, tb } : null;
+}
 function inBundle(st, except) {
   let n = 0;
   for (const o of sticks) if (o !== st && o !== except && o.len < nest.S * SHORT && Math.hypot(o.x - st.x, o.y - st.y) < nest.S * .6) n++;
   return n >= 2;
 }
+// a stick with no branches always takes one; a second is less likely, a third rarer still
+const BRANCH_ODDS = [1, .45, .2];
 function graftOnto(small, big, hit) {
-  const spread = clamp(angDiff(small.a, big.a), .4, .95);
+  // branches lean the way the parent grows (toward its thin end), at a loose, varied angle; now and then one points back
+  const fwd = (big.flip > 0 ? 1 : -1) * (Math.random() < .15 ? -1 : 1);
+  const spread = .3 + Math.random() * .5;                 // about 17°–46° off the parent
+  const ux = Math.cos(big.a), uy = Math.sin(big.a);
+  const dx = fwd * ux * Math.cos(spread) - hit.side * uy * Math.sin(spread);
+  const dy = fwd * uy * Math.cos(spread) + hit.side * ux * Math.sin(spread);
   big.branches.push({
-    u: clamp(hit.along, -.38, .38), da: hit.side * spread, f: clamp(small.len / big.len, .12, .45),
-    wf: clamp(small.w / big.w, .35, .7), bend: small.bend * .6, c: small.c, born: Math.max(performance.now(), small.born), info: small.info,
+    u: clamp(hit.along, -.38, .38), da: Math.atan2(dy, dx) - big.a, f: clamp(small.len / big.len, .12, .5),
+    wf: clamp(small.w / big.w, .35, .7), bend: small.bend * .6, born: Math.max(performance.now(), small.born), info: small.info,
   });
   branchCount++;
 }
 function findHost(small) {
   let best = null, bd = 1e9;
   for (const b of sticks) {
-    if (b === small || b.len < nest.S * LONG || b.len < small.len * 2 || b.branches.length >= 3) continue;
-    const hit = distToStick(small.x, small.y, b);
-    if (hit.d < nest.S * .45 && hit.d < bd) { bd = hit.d; best = { b, hit }; }
+    if (b === small || b.len < nest.S * LONG || b.len < small.len * 1.8 || b.branches.length >= BRANCH_ODDS.length) continue;
+    const cr = crossing(small, b);
+    let hit;
+    if (cr) {                                              // crossing: it grows from the crossing point, on the side where more of it lies
+      const far = cr.ts < 0 ? .5 : -.5, ex = small.x + Math.cos(small.a) * far * small.len, ey = small.y + Math.sin(small.a) * far * small.len;
+      hit = { d: 0, along: cr.tb, side: distToStick(ex, ey, b).side };
+    } else hit = distToStick(small.x, small.y, b);
+    if (hit.d < nest.S * .7 && hit.d < bd) { bd = hit.d; best = { b, hit }; }
   }
   return best;
+}
+// a short stick that stays loose but lies across a long one is trimmed back to one side, so it never cuts through it
+function clipAgainstLong(st) {
+  for (const b of sticks) {
+    if (b.len < nest.S * LONG || b.len < st.len * 1.8) continue;
+    const cr = crossing(st, b); if (!cr) continue;
+    const gap = (b.w / 2 + 1.5) / st.len;
+    const lo = cr.ts < 0 ? cr.ts + gap : -.5, hi = cr.ts < 0 ? .5 : cr.ts - gap;   // keep the longer side
+    if (hi - lo < .2) return false;
+    const mid = (lo + hi) / 2;
+    st.x += Math.cos(st.a) * mid * st.len; st.y += Math.sin(st.a) * mid * st.len; st.hx = st.x; st.hy = st.y;
+    st.len *= hi - lo;
+  }
+  return true;
 }
 let branchCount = 0;
 function graftOrPlace(st) {
   if (st.len < nest.S * SHORT && !inBundle(st)) {
     const h = findHost(st);
-    if (h) { graftOnto(st, h.b, h.hit); return; }
+    if (h && Math.random() < BRANCH_ODDS[h.b.branches.length]) { graftOnto(st, h.b, h.hit); return; }
   }
+  if (st.len < nest.S * SHORT && !clipAgainstLong(st)) return;
   sticks.push(st);
 }
 function branchGeoms(cx, cy, a, len, st, wk) {
