@@ -50,7 +50,7 @@ Strokes the nest couldn't supply are drawn as dotted lines.
   Fill in the bracketed recording credit and names before printing (open the SVG in Illustrator, Inkscape or a browser).
 
 ### Plate (multi-nest print)
-Build a nest (Whole song), press **Add to plate**, repeat for each recording, then open **Plate**:
+Build a nest (Whole song), press **+ Plate**, repeat for each recording, then open **Plate**:
 a 17 × 11 in landscape layout with the nests side by side at one shared scale, white strokes on black,
 each nest's letters found in place and picked out in red, an optional bird photo per nest (blurred, greyscale, fading into the black),
 and a caption with the bird's name, the letters, stroke counts, a recording credit placeholder and a small sonogram.
